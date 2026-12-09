@@ -3,6 +3,7 @@
 import { $, esc, params, shortDate, nightKey } from '../app.js';
 import { requireStaff, staffHeader, sapi } from '../staff.js';
 import { ask } from '../lib/ops-ui.js';
+import { savedPack, savedNights, savePack, admitOffline, undoOffline, searchOffline, sendWaiting, waitingCount } from '../lib/door-offline.js';
 const user = await requireStaff(['superAdmin', 'director', 'manager', 'eventManager', 'doorStaff', 'security', 'organiser']);
 staffHeader(user, 'Door');
 if (['superAdmin', 'director', 'manager', 'eventManager'].includes(user.role)) $('#adminLink').hidden = false;
@@ -23,20 +24,55 @@ try {
   else if (tonight.length === 1) ev.value = tonight[0].id;
   else { const saved = sessionStorage.getItem('door-event'); if (tonight.some(e => e.id === saved)) ev.value = saved; }
   $('#evHint').textContent = !events.length ? 'No nights to check in yet.' : night() ? '' : 'Choose the night before scanning.';
-} catch (e) { $('#evHint').textContent = e.status === 0 ? 'No connection. Reload when you have signal.' : e.message; }
+} catch (e) {
+  // No signal: the nights this phone saved a list for can still be checked.
+  const saved = savedNights();
+  if (e.status === 0 && saved.length) {
+    ev.innerHTML += saved.map(p => `<option value="${esc(p.eventId)}">${esc(p.eventName || 'Saved night')} (saved list)</option>`).join('');
+    const last = sessionStorage.getItem('door-event'); ev.value = saved.some(p => p.eventId === last) ? last : saved[0].eventId;
+    $('#evHint').textContent = '';
+  } else $('#evHint').textContent = e.status === 0 ? 'No connection. Reload when you have signal.' : e.message;
+}
 ev.dispatchEvent(new Event('night-ready'));
 ev.onchange = () => { sessionStorage.setItem('door-event', night()); $('#evHint').textContent = ''; $('#hits').innerHTML = ''; summary(); };
 
 // ── Headcount from the server (every phone sees the same numbers) ──
 let summaryT;
+let packAt = 0, offlineNow = false;
 async function summary() {
   clearTimeout(summaryT);
   if (night() && document.visibilityState === 'visible') {
-    try { const s = await sapi(`/api/door/summary?eventId=${encodeURIComponent(night())}`); $('#inCount').textContent = s.admitted; $('#expCount').textContent = s.expected; }
-    catch { /* keep the last numbers; the next poll retries */ }
+    try {
+      const s = await sapi(`/api/door/summary?eventId=${encodeURIComponent(night())}`); $('#inCount').textContent = s.admitted; $('#expCount').textContent = s.expected;
+      offlineNow = false;
+      await sync();
+      // Keep tonight's list fresh on this phone, for when the signal goes.
+      if (Date.now() - packAt > 60e3 || savedPack(night())?.eventId !== night()) { savePack(await sapi(`/api/door/pack?eventId=${encodeURIComponent(night())}`)); packAt = Date.now(); }
+    } catch (e) { if (e.status === 0) offlineNow = true; /* keep the last numbers; the next poll retries */ }
   }
+  offBar();
   summaryT = setTimeout(summary, 15000);
 }
+// One line that says how the door is working right now.
+function offBar() {
+  const bar = $('#offBar'); if (!bar) return;
+  const p = savedPack(night()), n = waitingCount();
+  const t = p?.savedAt ? new Date(p.savedAt).toLocaleTimeString('en-GB', { timeZone: 'Africa/Accra', hour: '2-digit', minute: '2-digit' }) : '';
+  if (offlineNow) { bar.hidden = false; bar.className = 'say warn off-bar'; bar.innerHTML = p ? `<b>No signal: still working</b>Checking from the list saved at ${esc(t)}.${n ? ` ${n} waiting to send.` : ''}` : '<b>No signal</b>No saved list on this phone yet. Find guests by name when signal is back.'; }
+  else if (n) { bar.hidden = false; bar.className = 'say off-bar'; bar.innerHTML = `<b>Sending ${n}…</b>Guests let in without signal.`; }
+  else bar.hidden = true;
+}
+async function sync() {
+  if (!waitingCount()) return;
+  const r = await sendWaiting(sapi);
+  if (r.twice.length) {
+    $('#twice').hidden = false;
+    $('#twice').innerHTML = `<b>Used twice</b>${r.twice.map(x => `${esc(x.name)} ${esc(x.code)}`).join(', ')}: let in by another phone too. The manager can see it.`;
+    tone(false);
+  }
+}
+window.addEventListener('online', () => summary());
+window.addEventListener('offline', () => { offlineNow = true; offBar(); });
 summary();
 
 // ── Feedback: tone + vibration ──
@@ -64,6 +100,7 @@ let phoneCount = 0, busy = false;
 const RESULT = {
   ok: ['ok', 'Entry confirmed'], used: ['no', 'Already checked in'], invalid: ['no', 'Ticket not valid'], cancelled: ['no', 'Ticket cancelled'],
   wrong_night: ['warn', 'Wrong night'], forbidden: ['no', 'Not your night'], no_event: ['warn', 'Choose the night'],
+  not_listed: ['no', 'Not on the list'], no_list: ['warn', 'No signal'],
   seated: ['ok', 'Table seated'], table_used: ['no', 'Table already seated'], hold_ended: ['warn', 'Hold ended: no table free'],
 };
 function show(r) {
@@ -77,7 +114,16 @@ function show(r) {
     ${t.note ? `<p style="margin:0"><b>${esc(t.note)}</b></p>` : ''}
     ${r.valid && t.perk ? `<p style="margin:0;font-size:20px"><b>${esc(t.perk)}</b> (invitation)</p>` : ''}
     ${(r.code === 'used' || r.code === 'table_used') && t.checkedInAt ? `<p class="foot-small" style="margin:0">First scanned ${esc(new Date(t.checkedInAt).toLocaleTimeString('en-GB', { timeZone: 'Africa/Accra', hour: '2-digit', minute: '2-digit' }))}</p>` : ''}
-    ${r.checkinId ? '<button type="button" class="sbtn undo" id="undo">Undo · admitted by mistake</button>' : ''}</div>`;
+    ${r.offline ? `<p class="foot-small" style="margin:0">${r.code === 'not_listed' ? 'Not on this phone’s saved list. If they bought it in the last minutes, wait for signal.' : r.code === 'no_list' ? 'This phone has no saved list. Find them by name when signal is back.' : 'No signal: checked from the saved list. It sends by itself later.'}</p>` : ''}
+    ${r.checkinId || r.localId ? '<button type="button" class="sbtn undo" id="undo">Undo · admitted by mistake</button>' : ''}</div>`;
+  // Let in without signal by mistake: taken off this phone before it is sent.
+  if (r.localId) {
+    $('#undo').onclick = () => {
+      if (!undoOffline(r.localId)) { $('#undo').textContent = 'Already sent: ask the manager'; return; }
+      $('#out').innerHTML = `<div class="result warn" role="alert"><h1 class="display">Admission undone</h1><p style="margin:0">${esc(t.firstName || '')} ${esc(t.displayCode || '')} can be checked again.</p></div>`;
+      phoneCount = Math.max(0, phoneCount - (t.admits || 1)); $('#counted').textContent = `This phone: ${phoneCount}`; offBar();
+    };
+  }
   // Tapped Admit by mistake: undo it while the card is up (the server allows 2 minutes).
   if (r.checkinId) {
     const b = $('#undo'), gone = setTimeout(() => b?.remove(), 120e3);
@@ -128,11 +174,20 @@ async function admit(body) {
   busy = true;
   $('#out').innerHTML = '<div class="loading" style="padding:10px 0">Checking…</div>';
   try {
-    const r = await sapi('/api/checkin', { method: 'POST', body: { ...body, eventId: night() } });
+    if (offlineNow && savedPack(night()) && !body.table) throw Object.assign(new Error('offline'), { status: 0 });
+    const r = await sapi('/api/checkin', { method: 'POST', body: { ...body, eventId: night() }, timeout: 8000 });
     show(r); tone(r.valid);
     if (r.valid && !r.ticket?.table) { phoneCount += r.ticket?.admits || 1; $('#counted').textContent = `This phone: ${phoneCount}`; summary(); }
   } catch (e) {
-    if (e.status === 0) offline();
+    if (e.status === 0 && body.table) offline();
+    else if (e.status === 0) {
+      // No signal: the saved list decides, and the admission is sent later.
+      offlineNow = true;
+      const r = await admitOffline(night(), body);
+      show(r); tone(r.valid);
+      if (r.valid) { phoneCount += r.ticket?.admits || 1; $('#counted').textContent = `This phone: ${phoneCount}`; $('#inCount').textContent = Number($('#inCount').textContent || 0) + (r.ticket?.admits || 1); }
+      offBar();
+    }
     else { $('#out').innerHTML = `<div class="result no" role="alert"><h1 class="display">Try again</h1><p style="margin:0">${esc(e.message)}</p></div>`; tone(false); }
   }
   busy = false;
@@ -148,6 +203,11 @@ $('#manual').onsubmit = ev2 => {
 };
 
 // ── Search ──
+function hits(results) {
+  $('#hits').innerHTML = results.length ? results.map(r => `<li><span><strong>${esc(r.firstName)}</strong>${r.phoneLast4 ? ` · …${esc(r.phoneLast4)}` : ''}<br><span class="foot-small">${r.table ? 'Table · ' : ''}${esc(r.type)} · ${esc(r.code)}${r.admits > 1 ? ` · admits ${r.admits}` : ''}${r.invite ? ' · invitation' : r.comp ? ' · comp' : ''}</span></span>${r.status === 'valid' ? `<button class="sbtn red" type="button" ${r.table ? 'data-table' : 'data-code'}="${esc(r.code)}">${r.table ? 'Seat' : 'Admit'}</button>` : `<span class="pill ${r.status === 'used' ? 'amber' : 'red'}">${r.status === 'used' ? (r.table ? 'Seated' : 'In') : esc(r.status)}</span>`}</li>`).join('') : '<li>No match for this night.</li>';
+  $('#hits').querySelectorAll('[data-code]').forEach(b => b.onclick = () => admit({ code: b.dataset.code }).then(() => $('#search').dispatchEvent(new Event('input'))));
+  $('#hits').querySelectorAll('[data-table]').forEach(b => b.onclick = () => admit({ table: b.dataset.table }).then(() => $('#search').dispatchEvent(new Event('input'))));
+}
 let searchT;
 $('#search').oninput = () => {
   clearTimeout(searchT);
@@ -155,11 +215,13 @@ $('#search').oninput = () => {
   if (q.length < 2 || !night()) { $('#hits').innerHTML = q.length >= 2 ? '<li>Choose the night first.</li>' : ''; return; }
   searchT = setTimeout(async () => {
     try {
-      const { results } = await sapi(`/api/door/search?eventId=${encodeURIComponent(night())}&q=${encodeURIComponent(q)}`);
-      $('#hits').innerHTML = results.length ? results.map(r => `<li><span><strong>${esc(r.firstName)}</strong>${r.phoneLast4 ? ` · …${esc(r.phoneLast4)}` : ''}<br><span class="foot-small">${r.table ? 'Table · ' : ''}${esc(r.type)} · ${esc(r.code)}${r.admits > 1 ? ` · admits ${r.admits}` : ''}${r.invite ? ' · invitation' : r.comp ? ' · comp' : ''}</span></span>${r.status === 'valid' ? `<button class="sbtn red" type="button" ${r.table ? 'data-table' : 'data-code'}="${esc(r.code)}">${r.table ? 'Seat' : 'Admit'}</button>` : `<span class="pill ${r.status === 'used' ? 'amber' : 'red'}">${r.status === 'used' ? (r.table ? 'Seated' : 'In') : esc(r.status)}</span>`}</li>`).join('') : '<li>No match for this night.</li>';
-      $('#hits').querySelectorAll('[data-code]').forEach(b => b.onclick = () => admit({ code: b.dataset.code }).then(() => $('#search').dispatchEvent(new Event('input'))));
-      $('#hits').querySelectorAll('[data-table]').forEach(b => b.onclick = () => admit({ table: b.dataset.table }).then(() => $('#search').dispatchEvent(new Event('input'))));
-    } catch (e) { $('#hits').innerHTML = `<li>${e.status === 0 ? 'No connection.' : esc(e.message)}</li>`; }
+      if (offlineNow && savedPack(night())) throw Object.assign(new Error('offline'), { status: 0 });
+      hits((await sapi(`/api/door/search?eventId=${encodeURIComponent(night())}&q=${encodeURIComponent(q)}`, { timeout: 8000 })).results);
+    } catch (e) {
+      const local = e.status === 0 ? searchOffline(night(), q) : null;
+      if (local) { offlineNow = true; offBar(); hits(local); }
+      else $('#hits').innerHTML = `<li>${e.status === 0 ? 'No connection.' : esc(e.message)}</li>`;
+    }
   }, 300);
 };
 

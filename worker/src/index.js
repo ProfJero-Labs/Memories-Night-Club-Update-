@@ -10,7 +10,7 @@ import { getSettings, publicEvents, eventBundle, calendar, createPrivateRequest,
 import { initiateTicket, initiateTable, initiatePaidTable, reserveTable, startInstallment, topupInstallment, lookupInstallments, textOrderCodes, textTicketLinks, resendTicketLink, startPhoneLookup, verifyPhoneLookup, NEUTRAL_PHONE_CODE, NEUTRAL_CODES, NEUTRAL_LINK, NEUTRAL_TICKETS, fulfill, checkoutStatus, forfeitStalePlans } from './checkout.js';
 import { normalizePhone, normalizePlanCode } from './lib/util.js';
 import { upsertRaffle, drawRaffle } from './raffle.js';
-import { checkin, verifyTicket, doorSummary, doorSearch, seatTable, undoCheckin } from './door.js';
+import { checkin, verifyTicket, doorSummary, doorSearch, seatTable, undoCheckin, doorPack, doorSync } from './door.js';
 import * as admin from './admin.js';
 import { restoreNov14Ticket } from './fixes/nov14-ticket.js';
 import * as members from './members.js';
@@ -190,7 +190,7 @@ async function route(req, env, ctx) {
   }
 
   // ── Staff (Firebase ID token with a role claim) ──
-  if (!p.startsWith('/api/admin/') && !p.startsWith('/api/ops/') && !p.startsWith('/api/members/door/') && !p.startsWith('/api/bar/') && !['/api/members/my-pass', '/api/members/my-gate'].includes(p) && !p.startsWith('/api/door/gate/') && !['/api/checkin', '/api/checkin/undo', '/api/door/events', '/api/door/summary', '/api/door/search', '/api/send-sms', '/api/balance'].includes(p)) return fail(req, env, 'Not found.', 404);
+  if (!p.startsWith('/api/admin/') && !p.startsWith('/api/ops/') && !p.startsWith('/api/members/door/') && !p.startsWith('/api/bar/') && !['/api/members/my-pass', '/api/members/my-gate'].includes(p) && !p.startsWith('/api/door/gate/') && !['/api/checkin', '/api/checkin/undo', '/api/door/events', '/api/door/summary', '/api/door/search', '/api/door/pack', '/api/door/sync', '/api/send-sms', '/api/balance'].includes(p)) return fail(req, env, 'Not found.', 404);
   const user = await verifyStaff(req, env);
   if (!user) return fail(req, env, 'Sign in again.', 401);
   if (m === 'GET' && p === '/api/ops/me') return reply(req, env, await staffauth.whoAmI(env, user));
@@ -274,6 +274,13 @@ async function route(req, env, ctx) {
     if (!requireRole(user, DOOR)) return fail(req, env, 'Forbidden.', 403);
     if (await throttled(req, env, 'door-search', 'standard')) return tooMany(req, env);
     return reply(req, env, await doorSearch(env, user, u.searchParams.get('eventId'), u.searchParams.get('q')));
+  }
+  if (m === 'GET' && p === '/api/door/pack') { if (!requireRole(user, DOOR)) return fail(req, env, 'Forbidden.', 403); return reply(req, env, await doorPack(env, user, u.searchParams.get('eventId'))); }
+  if (m === 'POST' && p === '/api/door/sync') {
+    if (!requireRole(user, DOOR)) return fail(req, env, 'Forbidden.', 403);
+    if (await throttled(req, env, 'checkin', 'standard')) return tooMany(req, env);
+    const b = await body(req);
+    return reply(req, env, await doorSync(env, user, b.eventId, b.items));
   }
   if (m === 'GET' && p === '/api/door/events') { if (!requireRole(user, DOOR)) return fail(req, env, 'Forbidden.', 403); return ok(req, env, await admin.doorEvents(env, user)); }
   if ((p === '/api/send-sms' || p === '/api/admin/sms/send') && m === 'POST') {

@@ -525,6 +525,44 @@ test('door: no any-night mode; valid → ENTRY CONFIRMED, again → ALREADY CHEC
   assert.deepEqual(door.errors, []);
 });
 
+test('door with no signal: checks from the saved list, undo works, admissions send by themselves, a ticket used twice is shown', async () => {
+  const A = 'a'.repeat(56) + 'e2eoffl1', B = 'b'.repeat(56) + 'e2eoffl2', C = 'c'.repeat(56) + 'e2eoffl3';
+  store.seed('tickets', A, { customerName: 'Offline Abena', phoneLast4: '3301', eventId: 'dev-afro', eventName: 'Afrobeats Friday', type: 'Regular', admitCount: 2, displayCode: 'MEM-0FF001', status: 'valid' });
+  store.seed('tickets', B, { customerName: 'Twice Yaw', phoneLast4: '3302', eventId: 'dev-afro', eventName: 'Afrobeats Friday', type: 'Regular', admitCount: 1, displayCode: 'MEM-0FF002', status: 'valid' });
+  store.seed('tickets', C, { customerName: 'Mistake Efua', phoneLast4: '3303', eventId: 'dev-afro', eventName: 'Afrobeats Friday', type: 'Regular', admitCount: 1, displayCode: 'MEM-0FF003', status: 'valid' });
+  const door = await phone();
+  await signInAs(door, 'door@dev');
+  await door.waitForURL(/checkin\.html/); await door.waitForLoadState('networkidle'); await door.selectOption('#ev', 'dev-afro');
+  // While there is signal the phone keeps tonight's list.
+  await door.waitForFunction(() => JSON.parse(localStorage.getItem('door-pack:dev-afro') || 'null')?.tickets?.some(t => t.code === 'MEM-0FF003'), null, { timeout: 20000 });
+  assert.ok(!(await door.evaluate(() => localStorage.getItem('door-pack:dev-afro'))).includes(A), 'the saved list holds no ticket tokens');
+  await door.context().setOffline(true);
+  // Search and admit with no signal.
+  await door.fill('#search', 'Offline');
+  await door.locator('#hits [data-code="MEM-0FF001"]').click();
+  await door.getByText(/entry confirmed/i).waitFor();
+  await door.locator('#out').getByText(/No signal: checked from the saved list/).waitFor();
+  await door.locator('#offBar').getByText(/1 waiting to send/).waitFor();
+  // The same guest again: refused from the list.
+  await door.click('#scanBlock summary'); await door.fill('#code', A); await door.click('#manual button');
+  await door.getByText(/already checked in/i).waitFor();
+  // A ticket let in by mistake: undone before it's sent.
+  await door.fill('#code', C); await door.click('#manual button'); await door.getByText(/entry confirmed/i).waitFor();
+  await door.click('#undo'); await door.getByText(/admission undone/i).waitFor();
+  // Another one, which a second phone also let in meanwhile.
+  await door.fill('#code', B); await door.click('#manual button'); await door.getByText(/entry confirmed/i).waitFor();
+  store.seed('tickets', B, { ...store.get('tickets', B).fields, status: 'used', checkedInAt: new Date().toISOString(), checkedInBy: 'someone-else' });
+  assert.equal(store.get('tickets', A).fields.status, 'valid', 'nothing reached the server yet');
+  // Signal back: everything sends by itself.
+  await door.context().setOffline(false);
+  await until(() => store.get('tickets', A).fields.status === 'used', 'the offline admission to arrive');
+  assert.equal(store.get('tickets', A).fields.checkedInOffline, true);
+  assert.equal(store.get('tickets', C).fields.status, 'valid', 'the undone one was never sent');
+  await door.locator('#twice').getByText(/Twice MEM-0FF002|Twice/).waitFor({ timeout: 20000 });
+  assert.equal(await door.evaluate(() => JSON.parse(localStorage.getItem('door-queue') || '[]').length), 0);
+  assert.deepEqual(door.errors, []);
+});
+
 test('door: a table is found by name and seated once; an admit tapped by mistake can be undone', async () => {
   store.seed('orders', 'e2etable01', { kind: 'table', status: 'confirmed', eventId: 'dev-afro', eventName: 'Afrobeats Friday', packageName: 'Floor Table', buyerName: 'Nana Tablebooker', buyerPhone: '0247770001', createdAt: new Date().toISOString() });
   const t = 'f'.repeat(56) + 'e2e0undo';

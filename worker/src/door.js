@@ -154,3 +154,61 @@ export async function doorSearch(env, user, eventId, q) {
     .map(t => ({ code: t.displayCode, firstName: firstName(t.customerName), phoneLast4: t.phoneLast4 || '', type: t.type || '', admits: Number(t.admitCount || 1), status: t.revoked || t.cancelled ? 'cancelled' : t.status, comp: t.comp === true, ...(t.invite ? { invite: true, perk: [t.invite.perk, t.invite.dress].filter(Boolean).join(' · ') } : {}) }));
   return { results: [...tables, ...results] };
 }
+
+// ── Offline door (reverses owner decision #10, Jeffery 9 Dec 2026) ──
+// Signal at the gate is weak. Each door phone downloads tonight's list while it has signal: for
+// each ticket a hash of its token (never the token itself, so the list can't be turned into
+// tickets), its code, first name, last 4 digits, how many it admits and whether it's used. With no
+// signal the phone checks a scan or a search against that list, lets the guest in, and keeps the
+// admission. When signal is back it sends them here: each one is marked used exactly as a normal
+// scan would be. A ticket already used (another phone, or the same guest twice) comes back as
+// "used" so the door and the manager see it. Sending the same admission twice does nothing.
+export const tokenHash = async token => [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(token))))].map(b => b.toString(16).padStart(2, '0')).join('').slice(0, 32);
+
+export async function doorPack(env, user, eventId) {
+  const ev = await doorNight(env, user, eventId); if (!ev) return { error: 'Not your night.', status: 403 };
+  const docs = await queryWhere(env, 'tickets', [{ field: 'eventId', value: ev.id }]);
+  const tickets = [];
+  for (const d of docs) {
+    const t = d.fields;
+    tickets.push({ h: await tokenHash(d.id), code: t.displayCode || '', name: firstName(t.customerName), last4: t.phoneLast4 || '', type: t.type || '', admits: Number(t.admitCount || 1), used: t.status === 'used', off: !!(t.revoked || t.cancelled), comp: t.comp === true });
+  }
+  return { eventId: ev.id, eventName: ev.fields.name || '', at: now(), tickets };
+}
+
+export async function doorSync(env, user, eventId, items) {
+  const ev = await doorNight(env, user, eventId); if (!ev) return { error: 'Not your night.', status: 403 };
+  const list = Array.isArray(items) ? items.slice(0, 500) : [];
+  if (!list.length) return { results: [] };
+  const docs = await queryWhere(env, 'tickets', [{ field: 'eventId', value: ev.id }]);
+  const byHash = new Map(), byCode = new Map();
+  for (const d of docs) { byHash.set(await tokenHash(d.id), d.id); if (d.fields.displayCode) byCode.set(String(d.fields.displayCode).toUpperCase(), d.id); }
+  const results = [];
+  for (const it of list) {
+    const lid = String(it?.id || '');
+    if (!/^[0-9a-f]{32}$/.test(lid)) { results.push({ id: lid, code: 'invalid' }); continue; }
+    const token = byHash.get(String(it.h || '')) || byCode.get(String(it.code || '').toUpperCase());
+    if (!token) { results.push({ id: lid, code: 'invalid' }); continue; }
+    const at = !Number.isNaN(Date.parse(it.at)) && Date.parse(it.at) <= Date.now() + 60e3 ? new Date(it.at).toISOString() : now();
+    const r = await withTransaction(env, async tx => {
+      const got = await batchGet(env, [`tickets/${token}`, `checkins/${lid}`], tx);
+      if (got.find(x => x.found?.name?.endsWith(`/checkins/${lid}`))) return { id: lid, code: 'ok', again: true };
+      const f = got.find(x => x.found?.name?.endsWith(`/tickets/${token}`))?.found;
+      if (!f) return { id: lid, code: 'invalid' };
+      const t = parseFields(f.fields);
+      const who = { name: firstName(t.customerName), displayCode: t.displayCode };
+      if (t.revoked || t.cancelled) return { id: lid, code: 'cancelled', ...who };
+      if (t.status === 'used') {
+        await commitTx(env, [updateWrite(env, 'audit_logs', id(), { action: 'OFFLINE_DOUBLE_ENTRY', actorUid: uidOf(user), ticketId: token, eventId: ev.id, displayCode: t.displayCode, firstCheckedInAt: t.checkedInAt || null, offlineAt: at, timestamp: now() })], tx);
+        return { id: lid, code: 'used', ...who, firstAt: t.checkedInAt || null };
+      }
+      await commitTx(env, [
+        updateWrite(env, 'tickets', token, { ...t, status: 'used', checkedInAt: at, checkedInBy: uidOf(user), checkedInOffline: true }),
+        updateWrite(env, 'checkins', lid, { ticketId: token, eventId: ev.id, admits: Number(t.admitCount || 1), checkedInAt: at, checkedInBy: uidOf(user), offline: true, syncedAt: now() }),
+      ], tx);
+      return { id: lid, code: 'ok', ...who };
+    });
+    results.push(r);
+  }
+  return { results };
+}
