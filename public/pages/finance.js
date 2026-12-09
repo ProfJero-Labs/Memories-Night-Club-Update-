@@ -1,5 +1,7 @@
 // finance.html: the finance officer.
 //   Today: tonight's sales.
+//   Books: sales by night (app + keyed in), the credit book, the budget by code, the drinks stock
+//     check, the overview and the week (lib/books-views.js).
 //   To pay: what's waiting for finance: purchases to check against the stock limits, then (once a
 //     director has approved) bills, salaries, loans and commissions to pay.
 //   Money: in, out, profit; expenses; bills and the month's budget (finance sets them).
@@ -12,12 +14,13 @@ import { requireStaff, staffHeader, sapi } from '../staff.js';
 import { bottomNav, money, backBar, bindBackBar } from '../lib/ops-ui.js';
 import { accountsView, waitersView, salesView, closingView, approvalsView, stockAdminView, eodListView, eodView, productsView, changesView, moneyView, budgetView, paymentsView, commissionsView, purchasesView, cashReceiveView, tipsView, chargesView, financeNightView, tabClearView, stockValueView, salesListView, openSales, toApproveView } from '../lib/ops-views.js';
 import { payView } from '../lib/people-views.js';
+import { booksHome, overviewView, weekView, dayView, creditView, budgetBooksView, stockCheckView, setupView } from '../lib/books-views.js';
 
 const user = await requireStaff(['finance', 'superAdmin', 'director', 'manager']);
 staffHeader(user, 'Finance');
 const app = $('#app');
 const canSignOff = ['finance', 'superAdmin', 'director'].includes(user.role);
-const nav = bottomNav([['today', 'Today'], ['pay', 'To pay'], ['money', 'Money'], ['stock', 'Stock'], ['reports', 'Reports']], k => { location.hash = k; });
+const nav = bottomNav([['today', 'Today'], ['books', 'Books'], ['pay', 'To pay'], ['money', 'Money'], ['stock', 'Stock'], ['reports', 'Reports']], k => { location.hash = k; });
 const fail = e => { app.innerHTML = `<div class="say bad" role="alert"><b>Couldn’t load</b>${esc(e.message)}</div>`; };
 const back = (label = '', to = 'today') => backBar('', to); // ← Back: where they came from (or the parent screen)
 const bindBack = () => { bindBackBar(app); $$('[data-goto]:not(.back-btn)', app).forEach(b => b.onclick = () => { location.hash = b.dataset.goto; }); };
@@ -25,10 +28,13 @@ const sub = (label, to, html) => { app.innerHTML = `${back(label, to)}<div id="s
 
 async function route() {
   const [k, arg] = location.hash.slice(1).split('/');
-  const group = { report: 'reports', check: 'reports', waiters: 'reports', accounts: 'reports', finance: 'reports', charges: 'reports', opentabs: 'reports', prices: 'stock', budget: 'money', payments: 'money', commissions: 'pay', salaries: 'pay', purchases: 'pay', cash: 'pay', tips: 'pay' }[k] || k || 'today';
+  const group = k?.startsWith('bk-') ? 'books' : { report: 'reports', check: 'reports', waiters: 'reports', accounts: 'reports', finance: 'reports', charges: 'reports', opentabs: 'reports', prices: 'stock', budget: 'money', payments: 'money', commissions: 'pay', salaries: 'pay', purchases: 'pay', cash: 'pay', tips: 'pay' }[k] || k || 'today';
   nav.setActive(group); scrollTo(0, 0);
   try {
     if (k === 'pay') return await toPay();
+    if (k === 'books') return booksHome(app, { canEdit: ['finance', 'superAdmin'].includes(user.role) });
+    const bk = { 'bk-overview': overviewView, 'bk-week': weekView, 'bk-day': dayView, 'bk-credit': creditView, 'bk-budget': budgetBooksView, 'bk-stock': stockCheckView, 'bk-setup': setupView }[k];
+    if (bk) return await sub('Books', 'books', el => bk(el, arg));
     if (k === 'approve') { app.innerHTML = `${back('To pay', 'pay')}<div id="tav"></div>`; bindBack(); return await toApproveView($('#tav')); }
     if (k === 'salaries') return await sub('To pay', 'pay', el => payView(el, arg));
     if (k === 'purchases') return await sub('To pay', 'pay', el => purchasesView(el));
