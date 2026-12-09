@@ -2,6 +2,7 @@
 // call carrying the Firebase ID token, and the Worker checks the role on every request.
 import { onUser, idToken, signOutUser } from './firebase.js';
 import { api, esc, CREDIT } from './app.js';
+import { twiOn, setTwi, startTwi } from './lib/twi.js';
 
 export const roleOf = claims => (claims?.admin === true ? 'superAdmin' : claims?.role || '');
 export const ROLE_LABEL = { superAdmin: 'System admin', director: 'Director', manager: 'Manager', hrManager: 'Human manager', finance: 'Finance officer', eventManager: 'Event manager', media: 'Media', doorStaff: 'Front office', security: 'Security', barManager: 'Bar manager', barStaff: 'Bartender', waitStaff: 'Waiter / waitress', cashier: 'Cashier', dj: 'DJ', mc: 'MC', organiser: 'Organiser' };
@@ -16,11 +17,18 @@ export function requireStaff(allowed) {
       if (done) return;
       if (!u) { location.replace(`login.html?next=${encodeURIComponent(location.pathname.split('/').pop() + location.search)}`); return; }
       let role = roleOf(u.claims), me = null;
-      try { me = await api('/api/ops/me', { token: await idToken() }); role = me.role; }
-      catch (e) { if (e.status === 401) { await signOutUser(); location.replace('login.html?denied=1'); return; } /* offline: the token's role */ }
+      try { me = await api('/api/ops/me', { token: await idToken() }); role = me.role; try { localStorage.setItem('mem-staff-jobs', JSON.stringify({ uid: u.uid, role: me.role, roles: me.roles || [me.role] })); } catch { /* private mode */ } }
+      catch (e) {
+        if (e.status === 401) { await signOutUser(); location.replace('login.html?denied=1'); return; }
+        // Offline: the jobs this phone saw last time (so a waiter who also works the door can open the door with no signal).
+        try { const j = JSON.parse(localStorage.getItem('mem-staff-jobs') || 'null'); if (j?.uid === u.uid) { role = j.role; me = { roles: j.roles }; } } catch { /* the token's role */ }
+      }
       if (!role) { signOutUser().then(() => location.replace('login.html?denied=1')); return; }
-      if (!allowed.includes(role)) { location.replace(home(role)); return; }
-      done = true; resolve({ ...u, role, name: me?.name || '', me });
+      // More than one job: this page opens as whichever of their jobs it is for.
+      const roles = me?.roles?.length ? me.roles : [role];
+      const fits = roles.find(r => allowed.includes(r));
+      if (!fits) { location.replace(home(role)); return; }
+      done = true; resolve({ ...u, role: fits, roles, mainRole: role, name: me?.name || '', me });
     });
   });
 }
@@ -46,10 +54,13 @@ export function staffHeader(user, title) {
       <div class="acct-menu" id="acctMenu" hidden role="menu">
         <p class="acct-who"><b>${esc(who)}</b><span>${esc(ROLE_LABEL[user.role] || user.role)}</span></p>
         ${user.role !== 'organiser' ? '<a role="menuitem" class="acct-link" href="me.html">My page: notices, messages, my pay</a>' : ''}
-        ${!['dj', 'mc', 'organiser'].includes(user.role) && !location.pathname.endsWith(home(user.role)) ? `<a role="menuitem" class="acct-link" href="${home(user.role)}">My work screen</a>` : ''}
+        ${!['dj', 'mc', 'organiser'].includes(user.role) && !location.pathname.endsWith(home(user.mainRole || user.role)) ? `<a role="menuitem" class="acct-link" href="${home(user.mainRole || user.role)}">My work screen</a>` : ''}
+        ${(user.roles || []).filter(r => r !== (user.mainRole || user.role) && HOMES[r] && HOMES[r] !== home(user.mainRole || user.role) && !location.pathname.endsWith(HOMES[r])).map(r => `<a role="menuitem" class="acct-link" data-job-link="${esc(r)}" href="${HOMES[r]}">My other job: ${esc(ROLE_LABEL[r] || r)}</a>`).join('')}
         ${user.role === 'eventManager' && !location.pathname.endsWith('waiter.html') ? '<a role="menuitem" class="acct-link" href="waiter.html">Serve tables (like a waiter)</a>' : ''}
         <button type="button" role="menuitem" id="myPass">My pass (for the gate)</button>
         <button type="button" role="menuitem" id="changePin">Change my PIN</button>
+        <button type="button" role="menuitem" id="twiBtn" aria-pressed="${twiOn()}">${twiOn() ? 'Turn off Twi words' : 'Twi words on buttons'}</button>
+        <button type="button" role="menuitem" id="soundBtn" aria-pressed="${localStorage.getItem('mem-sound') !== 'off'}">${localStorage.getItem('mem-sound') === 'off' ? 'Turn sounds on' : 'Turn sounds off'}</button>
         <button type="button" role="menuitem" data-install hidden>Install the app</button>
         <button type="button" role="menuitem" id="signout" class="danger">Sign out</button>
       </div></div></div>
@@ -64,6 +75,9 @@ export function staffHeader(user, title) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') toggle(false); });
   h.querySelector('#signout').onclick = () => { signOutUser().then(() => location.replace('login.html')); };
   h.querySelector('#changePin').onclick = () => { toggle(false); changePin(user); };
+  h.querySelector('#twiBtn').onclick = () => { setTwi(!twiOn()); location.reload(); };
+  h.querySelector('#soundBtn').onclick = () => { localStorage.setItem('mem-sound', localStorage.getItem('mem-sound') === 'off' ? 'on' : 'off'); location.reload(); };
+  startTwi();
   // Staff are members: "My pass" puts this person's pass on this phone (their sign-in is the proof).
   h.querySelector('#myPass').onclick = async ev => {
     const b = ev.currentTarget; b.disabled = true; b.textContent = 'Opening…';

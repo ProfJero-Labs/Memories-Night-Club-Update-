@@ -54,7 +54,7 @@ async function stationByToken(env, token) {
   if (!/^[0-9a-f]{32}$/.test(String(token || ''))) return null;
   return (await queryWhere(env, 'bar_stations', [{ field: 'token', value: String(token) }], { limit: 1 }))[0] || null;
 }
-const publicItem = x => ({ id: x.id, name: x.fields.name, category: x.fields.category || 'Drinks', pricePesewas: Number(x.fields.pricePesewas || 0), available: x.fields.available !== false, sortOrder: x.fields.sortOrder ?? 0 });
+const publicItem = x => ({ id: x.id, name: x.fields.name, category: x.fields.category || 'Drinks', pricePesewas: Number(x.fields.pricePesewas || 0), available: x.fields.available !== false, sortOrder: x.fields.sortOrder ?? 0, photo: x.fields.photo || '' });
 // The QR link for a bar, optionally for one table or spot. Relative to the site, so it works wherever
 // the site is hosted (and the old /b/{token} links still redirect here).
 export const stationUrl = (env, token, spot) => siteUrl(env, `/counter.html?s=${token}${spot ? `&t=${encodeURIComponent(spot)}` : ''}`);

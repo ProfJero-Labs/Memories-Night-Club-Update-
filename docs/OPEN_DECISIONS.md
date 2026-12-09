@@ -14,7 +14,7 @@ Business rules the code must not guess. Each has a proposed default. Until the o
 | 7 | Settle a balance at the door | Not possible | Cash or MoMo, manager/superAdmin only, note required | not built |
 | 8 | Reminder texts before the cutoff | Balance text after each payment only | 48h, 24h, 6h before cutoff | not built |
 | 9 | Customers writing their own ticket line | Allowed, 40 characters, no filter | Keep; add a word filter, or staff approval | `LINE_MAX`, `worker/src/checkout.js` |
-| 10 | Offline admits at the door | Never admits offline | Keep: show "No connection", admit by search once back | `public/pages/checkin.js` |
+| 10 | Offline admits at the door | **Decided (Jeffery, 9 Dec 2026): the door works offline.** Each door phone keeps tonight's list (ticket hashes, no tokens); with no signal it admits from that list, undo works until sent, and admissions send by themselves when signal is back. A ticket let in by two phones offline shows as "Used twice" on the door and in the audit log (`OFFLINE_DOUBLE_ENTRY`). Tables still need signal. | n/a | `public/lib/door-offline.js`, `doorPack`/`doorSync` in `worker/src/door.js`, `public/sw.js` |
 | 11 | Door QR vs ticket link | The ticket URL is the only credential (QR = verify link with the same token) | Keep for launch; later consider a short-lived door code shown on the ticket page | see SECURITY_AUDIT A3 |
 | 12 | Raffle framing (Ghana lottery law) | Admin warning shown | Owner to confirm with the club | `admin.js` draw card |
 | 13 | Privacy notice, terms, refund policy | None | Owner supplies text; launch requirement since the site collects names, phones, emails | footer links once text exists |

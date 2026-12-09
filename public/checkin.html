@@ -68,6 +68,8 @@
 </div>
 <section id="vEntrance" style="display:grid;gap:inherit">
   <div class="headcount" aria-live="polite"><div><small>In</small><br><b id="inCount">–</b></div><div style="text-align:right"><small>Expected</small><br><b id="expCount">–</b></div></div>
+  <div id="offBar" class="say off-bar" role="status" hidden></div>
+  <div id="twice" class="say bad" role="alert" hidden></div>
   <div id="out" aria-live="assertive"></div>
   <button class="btn red" id="next" type="button" hidden>Scan next</button>
   <div class="sfield phone-primary"><label for="search">Guest's phone, name or code</label><input id="search" type="search" placeholder="e.g. 024 123 4567 or their name" autocomplete="off"></div>

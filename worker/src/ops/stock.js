@@ -53,7 +53,7 @@ export const COUNT_REASONS = { not_recorded: 'Sold or given but not recorded', b
 const productView = (d, withCost) => ({
   id: d.id, name: d.fields.name, category: d.fields.category || 'Drinks', unit: d.fields.unit || 'bottle',
   pricePesewas: Number(d.fields.pricePesewas || 0), available: d.fields.available !== false, tracked: d.fields.tracked !== false,
-  lowStock: Number(d.fields.lowStock || 0), maxStock: Number(d.fields.maxStock || 0), sortOrder: d.fields.sortOrder ?? 0,
+  lowStock: Number(d.fields.lowStock || 0), maxStock: Number(d.fields.maxStock || 0), sortOrder: d.fields.sortOrder ?? 0, photo: d.fields.photo || '',
   ...(withCost ? { costPesewas: Number(d.fields.costPesewas || 0), updatedByName: d.fields.updatedByName || '', updatedAt: d.fields.updatedAt || '' } : {}),
 });
 const sortProducts = (a, b) => a.category.localeCompare(b.category) || a.sortOrder - b.sortOrder || a.name.localeCompare(b.name);
@@ -72,6 +72,14 @@ export async function listProducts(env, user, { stationId } = {}) {
 // Finance sets the selling price and the cost price (what the club pays for one), so the director
 // can see the profit on every drink.
 export const PRICE_SETTERS = ['finance', 'superAdmin'];
+// A drink's photo, so staff who read little can pick by picture: an image uploaded through the
+// site's own upload (Cloudinary), never a link to someone else's server. Dev accepts local files.
+const drinkPhoto = (v, env, previous = '') => {
+  const s = clean(v, 500);
+  if (!s || s === previous) return s;
+  if (env?.DEV_ALLOW_HTTP_ASSETS && /^https?:\/\//.test(s)) return s;
+  return /^https:\/\/res\.cloudinary\.com\/[a-z0-9]+\/image\/upload\//.test(s) ? s : null;
+};
 export async function saveProduct(env, b, user) {
   if (!requireRole(user, PRICE_SETTERS)) return { error: 'Only the finance officer sets drinks and prices.', status: 403 };
   const name = clean(b?.name, 60), price = int(b?.pricePesewas), cost = b?.costPesewas === '' || b?.costPesewas == null ? NaN : int(b.costPesewas);
@@ -87,9 +95,11 @@ export async function saveProduct(env, b, user) {
   if (b?.id && !existing) return { error: 'Product not found.', status: 404 };
   if (existing?.fields.deleted) return { error: `${existing.fields.name} was deleted. Add it again as a new drink.` };
   const pid = existing?.id || id(), old = existing?.fields || {};
+  const photo = b?.photo === undefined ? (old.photo || '') : drinkPhoto(b.photo, env, old.photo || '');
+  if (photo === null) return { error: 'Upload the photo with the button: a link from another site can’t be used.' };
   const fields = {
     ...old, name, category: clean(b.category, 30) || 'Drinks', unit: UNITS.includes(b.unit) ? b.unit : (old.unit || 'bottle'),
-    pricePesewas: price, costPesewas: cost, lowStock: low, maxStock: max, tracked: b.tracked !== false, available: b.available !== false, sortOrder: int(b.sortOrder) || 0,
+    pricePesewas: price, costPesewas: cost, lowStock: low, maxStock: max, tracked: b.tracked !== false, available: b.available !== false, sortOrder: int(b.sortOrder) || 0, photo,
     updatedAt: now(), updatedBy: uidOf(user), updatedByName: user.name || '', createdAt: old.createdAt || now(),
   };
   await setDoc(env, 'menu_items', pid, fields);
@@ -366,7 +376,7 @@ async function sheetFor(env, st, d, { withComps = true } = {}) {
   const rows = items.filter(i => i.fields.tracked !== false).map(i => {
     const mv = moves.filter(m => m.fields.productId === i.id), sum = k => mv.filter(m => m.fields.kind === k).reduce((n, m) => n + Math.abs(Number(m.fields.qty)), 0);
     const r = { productId: i.id, name: i.fields.name, category: i.fields.category || 'Drinks', unit: i.fields.unit || 'bottle', lowStock: Number(i.fields.lowStock || 0),
-      opening: opening.counts[i.id] ?? 0, received: sum('received'), transferIn: sum('transfer_in'), returns: sum('return_in'), transferOut: sum('transfer_out'), issued: sum('issue'), comps: comps[i.id] || 0, waste: sum('waste'),
+      opening: opening.counts[i.id] ?? 0, received: sum('received'), transferIn: sum('transfer_in'), returns: sum('return_in'), transferOut: sum('transfer_out'), issued: sum('issue') - sum('issue_undo'), comps: comps[i.id] || 0, waste: sum('waste'),
       corrections: mv.filter(m => m.fields.kind === 'correction').reduce((n, m) => n + Number(m.fields.qty || 0), 0) };
     r.expected = r.opening + r.received + r.transferIn + r.returns + r.corrections - r.issued - r.waste - r.transferOut;
     if (counted[i.id]) { r.counted = Number(counted[i.id].counted); r.difference = r.counted - r.expected; r.reason = counted[i.id].reason || ''; r.note = counted[i.id].note || ''; }

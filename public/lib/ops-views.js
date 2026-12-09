@@ -3,7 +3,9 @@
 // prices · Stock & counts · Staff reports & cash · End-of-day reports · Who changed what. Each takes
 // an element to draw into.
 import { $, $$, esc } from '../app.js';
-import { sapi } from '../staff.js';
+import { sapi, compressImage } from '../staff.js';
+import { uploadImage } from '../firebase.js';
+import { drinkPic } from './shared.js';
 import { sheet, say, st, busy, ghsIn, moneyField, money, when, dayName, ask, pasteMomoButton, tableSpend } from './ops-ui.js';
 import { voidFlow } from './void-views.js';
 // One-tap reasons for refusing a request or a payment (they can still type their own).
@@ -163,7 +165,7 @@ export async function productsView(el, { canEdit = true } = {}) {
     const q = find.trim().toLowerCase();
     const list = products.filter(p => (show === 'nocost' ? !p.costPesewas : show === 'off' ? !p.available : true) && (!q || `${p.name} ${p.category}`.toLowerCase().includes(q)));
     let cat = '';
-    $('#pList', el).innerHTML = list.length ? `<div class="rows">${list.map(p => `${p.category !== cat ? `<h3 class="group-h">${esc(cat = p.category)}</h3>` : ''}<button type="button" class="row-btn" data-edit="${esc(p.id)}" style="${p.available ? '' : 'opacity:.6'}"><span class="t">${esc(p.name)}</span><span class="s">${sub(p)}</span><span class="r"></span></button>`).join('')}</div>`
+    $('#pList', el).innerHTML = list.length ? `<div class="rows">${list.map(p => `${p.category !== cat ? `<h3 class="group-h">${esc(cat = p.category)}</h3>` : ''}<button type="button" class="row-btn has-pic" data-edit="${esc(p.id)}" style="${p.available ? '' : 'opacity:.6'}">${drinkPic(p)}<span class="t">${esc(p.name)}</span><span class="s">${sub(p)}</span><span class="r"></span></button>`).join('')}</div>`
       : `<div class="empty-box"><b>${products.length ? 'Nothing here' : 'No drinks yet'}</b>${products.length ? (show === 'nocost' ? 'Every drink has a cost. Good.' : show === 'off' ? 'Every drink is on sale.' : 'Try another name.') : canEdit ? 'Tap “Add a drink” to start the menu.' : 'Finance adds the drinks.'}</div>`;
     $$('[data-edit]', el).forEach(b => b.onclick = () => (canEdit ? form : details)(products.find(x => x.id === b.dataset.edit)));
   };
@@ -176,6 +178,7 @@ export async function productsView(el, { canEdit = true } = {}) {
   const form = (p = null) => {
     const { box, close } = sheet(`<h2>${p ? `Change ${esc(p.name)}` : 'Add a drink'}</h2>
       <div class="sfield"><label for="pfN">Name</label><input id="pfN" maxlength="60" value="${esc(p?.name || '')}"></div>
+      <div class="sfield"><label for="pfPh">Photo: staff and customers pick by picture</label><div class="photo-row"><span id="pfPic">${drinkPic(p || {})}</span><input type="file" id="pfPh" accept="image/*" capture="environment"><button type="button" class="sbtn ghost" id="pfPhX" ${p?.photo ? '' : 'hidden'}>Remove</button></div><span class="hint" id="pfPhH">Take a photo of the bottle or glass. Without one, a symbol shows.</span></div>
       ${moneyField('pfP', 'Selling price (GHS)', p ? String(p.pricePesewas / 100) : '')}${moneyField('pfK', 'Cost price: what the club pays for one (GHS)', p?.costPesewas ? String(p.costPesewas / 100) : '', 'So the director sees the profit. A bill already sent keeps its price.')}
       <label class="check"><input type="checkbox" id="pfA" ${p?.available === false ? '' : 'checked'}> On sale tonight</label>
       <details class="fold" ${p ? '' : 'open'}><summary>Group, unit and stock limits</summary>
@@ -189,10 +192,19 @@ export async function productsView(el, { canEdit = true } = {}) {
       ${p ? (() => { const same = products.find(x => x.id !== p.id && x.name.trim().toLowerCase() === p.name.trim().toLowerCase()); return `<details class="fold" ${same ? 'open' : ''}><summary>Added twice?</summary>
         <div class="sfield"><label for="pfDup">It’s the same drink as</label><select id="pfDup"><option value="">Not a duplicate</option>${products.filter(x => x.id !== p.id).map(x => `<option value="${esc(x.id)}" ${same?.id === x.id ? 'selected' : ''}>${esc(x.name)} · ${money(x.pricePesewas)}</option>`).join('')}</select><span class="hint">Pick the one to keep, then Delete this drink: any of this one counted at the bars moves to it.</span></div></details>`; })() : ''}
       <div id="pfM"></div><div class="sheet-dock" style="display:grid;gap:8px"><button class="big" id="pfGo">Save</button>${p ? '<button class="mid red" id="pfDel">Delete this drink</button>' : ''}</div>`, { label: p ? `Change ${p.name}` : 'Add a drink' });
+    // The photo uploads as soon as it's chosen; Save stores it with the drink.
+    let photo;
+    $('#pfPh', box).onchange = async ev => {
+      const f = ev.target.files[0]; if (!f) return;
+      $('#pfPhH', box).textContent = 'Uploading…';
+      try { photo = await uploadImage(await compressImage(f, 600), 'drink.webp'); $('#pfPic', box).innerHTML = drinkPic({ photo }); $('#pfPhX', box).hidden = false; $('#pfPhH', box).textContent = 'Uploaded. Tap Save to keep it.'; }
+      catch (e) { $('#pfPhH', box).textContent = e.message; }
+    };
+    $('#pfPhX', box).onclick = () => { photo = ''; $('#pfPic', box).innerHTML = drinkPic({ name: $('#pfN', box).value, category: $('#pfC', box).value }); $('#pfPhX', box).hidden = true; $('#pfPhH', box).textContent = 'Photo removed. Tap Save.'; };
     $('#pfGo', box).onclick = async () => {
       const price = ghsIn($('#pfP', box).value), cost = $('#pfK', box).value !== '' ? ghsIn($('#pfK', box).value) : '';
       if (p && price !== p.pricePesewas && !confirm(`Change the price of ${p.name} from ${money(p.pricePesewas)} to ${money(price)}? New orders will use it.`)) return;
-      try { await busy($('#pfGo', box), () => sapi('/api/ops/products', { method: 'POST', body: { id: p?.id, name: $('#pfN', box).value, category: $('#pfC', box).value, unit: $('#pfU', box).value, pricePesewas: price, costPesewas: cost, lowStock: $('#pfL', box).value, maxStock: $('#pfX', box).value, tracked: $('#pfT', box).checked, available: $('#pfA', box).checked } })); close(); await productsView(el, { canEdit }); say($('#pMsg', el), 'Saved.'); }
+      try { await busy($('#pfGo', box), () => sapi('/api/ops/products', { method: 'POST', body: { id: p?.id, name: $('#pfN', box).value, category: $('#pfC', box).value, unit: $('#pfU', box).value, pricePesewas: price, costPesewas: cost, lowStock: $('#pfL', box).value, maxStock: $('#pfX', box).value, tracked: $('#pfT', box).checked, available: $('#pfA', box).checked, ...(photo !== undefined ? { photo } : {}) } })); close(); await productsView(el, { canEdit }); say($('#pMsg', el), 'Saved.'); }
       catch (e) { say($('#pfM', box), e.message, 'bad'); }
     };
     // Delete: asks why (the reason is kept), then a last check. Refused while a bar still has some.

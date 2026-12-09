@@ -13,7 +13,7 @@ function bindCopy(root) {
     try { await navigator.clipboard.writeText(b.dataset.copy); const t = b.textContent; b.textContent = 'Copied ✓'; setTimeout(() => { b.textContent = t; }, 1500); } catch { prompt('Copy this:', b.dataset.copy); }
   });
 }
-import { drinkMatch, drinkMatchAny } from '../lib/shared.js';
+import { drinkMatch, drinkMatchAny, drinkPic } from '../lib/shared.js';
 
 const app = $('#app');
 const store = {
@@ -129,7 +129,7 @@ async function start() {
   const control = i => (cart[i.id]
     ? `<div class="stepper"><button type="button" data-m="${esc(i.id)}" aria-label="One fewer ${esc(i.name)}">−</button><span aria-live="polite" aria-label="${cart[i.id]} in your order">${cart[i.id]}</span><button type="button" data-p="${esc(i.id)}" aria-label="One more ${esc(i.name)}">+</button></div>`
     : `<button type="button" class="add" data-p="${esc(i.id)}" aria-label="Add ${esc(i.name)}">+ Add</button>`);
-  const drink = i => `<div class="drink ${i.available ? (cart[i.id] ? 'in' : '') : 'out'}"><div class="grow">${esc(i.name)}<small>${money(i.pricePesewas)}</small></div>
+  const drink = i => `<div class="drink ${i.available ? (cart[i.id] ? 'in' : '') : 'out'}">${drinkPic(i)}<div class="grow">${esc(i.name)}<small>${money(i.pricePesewas)}</small></div>
       ${i.available ? control(i) : '<span class="gone">Finished</span>'}</div>`;
   const cats = [...new Set(r.items.map(i => i.category))];
   const catId = c => `cat-${cats.indexOf(c)}`;

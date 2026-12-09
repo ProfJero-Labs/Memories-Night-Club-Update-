@@ -9,8 +9,27 @@ export const dayName = d => new Date(`${d}T12:00:00Z`).toLocaleDateString('en-GB
 export const st = (key, label) => `<span class="st ${esc(key)}">${esc(label)}</span>`;
 
 // A message in a box: kind good | bad | warn.
+// Sound and buzz, so staff know it worked without reading: a bright beep for done, a low one for
+// a problem, a tiny click for each drink added. Off on this phone with localStorage mem-sound=off.
+let audioCtx;
+export function beep(kind = 'good') {
+  if (navigator.vibrate) try { navigator.vibrate(kind === 'bad' ? [60, 60, 160] : kind === 'tick' ? 15 : 80); } catch { /* not allowed yet */ }
+  try {
+    if (localStorage.getItem('mem-sound') === 'off') return;
+    audioCtx ||= new AudioContext();
+    const t = audioCtx.currentTime, o = audioCtx.createOscillator(), g = audioCtx.createGain();
+    const [f, len, type] = kind === 'bad' ? [220, 0.4, 'square'] : kind === 'tick' ? [1200, 0.04, 'sine'] : [880, 0.15, 'sine'];
+    o.frequency.value = f; o.type = type;
+    g.gain.setValueAtTime(kind === 'tick' ? 0.05 : 0.12, t); g.gain.exponentialRampToValueAtTime(0.001, t + len);
+    o.connect(g).connect(audioCtx.destination); o.start(t); o.stop(t + len);
+    if (kind === 'good') { const o2 = audioCtx.createOscillator(), g2 = audioCtx.createGain(); o2.frequency.value = 1320; g2.gain.setValueAtTime(0.1, t + 0.12); g2.gain.exponentialRampToValueAtTime(0.001, t + 0.3); o2.connect(g2).connect(audioCtx.destination); o2.start(t + 0.12); o2.stop(t + 0.3); }
+  } catch { /* no sound: the colour still shows it */ }
+}
+export const tick = () => beep('tick');
+
 export function say(el, text, kind = 'good', title = '') {
   if (!el) return;
+  if (text && (kind === 'good' || kind === 'bad')) beep(kind);
   el.innerHTML = text ? `<div class="say ${kind}" role="${kind === 'bad' ? 'alert' : 'status'}">${title ? `<b>${esc(title)}</b>` : ''}${esc(text)}</div>` : '';
   if (text && kind === 'good') setTimeout(() => { if (el.firstElementChild?.textContent.includes(text)) el.innerHTML = ''; }, 4000);
 }

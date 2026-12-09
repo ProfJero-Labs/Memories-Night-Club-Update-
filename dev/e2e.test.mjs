@@ -525,6 +525,44 @@ test('door: no any-night mode; valid → ENTRY CONFIRMED, again → ALREADY CHEC
   assert.deepEqual(door.errors, []);
 });
 
+test('door with no signal: checks from the saved list, undo works, admissions send by themselves, a ticket used twice is shown', async () => {
+  const A = 'a'.repeat(56) + 'e2eoffl1', B = 'b'.repeat(56) + 'e2eoffl2', C = 'c'.repeat(56) + 'e2eoffl3';
+  store.seed('tickets', A, { customerName: 'Offline Abena', phoneLast4: '3301', eventId: 'dev-afro', eventName: 'Afrobeats Friday', type: 'Regular', admitCount: 2, displayCode: 'MEM-0FF001', status: 'valid' });
+  store.seed('tickets', B, { customerName: 'Twice Yaw', phoneLast4: '3302', eventId: 'dev-afro', eventName: 'Afrobeats Friday', type: 'Regular', admitCount: 1, displayCode: 'MEM-0FF002', status: 'valid' });
+  store.seed('tickets', C, { customerName: 'Mistake Efua', phoneLast4: '3303', eventId: 'dev-afro', eventName: 'Afrobeats Friday', type: 'Regular', admitCount: 1, displayCode: 'MEM-0FF003', status: 'valid' });
+  const door = await phone();
+  await signInAs(door, 'door@dev');
+  await door.waitForURL(/checkin\.html/); await door.waitForLoadState('networkidle'); await door.selectOption('#ev', 'dev-afro');
+  // While there is signal the phone keeps tonight's list.
+  await door.waitForFunction(() => JSON.parse(localStorage.getItem('door-pack:dev-afro') || 'null')?.tickets?.some(t => t.code === 'MEM-0FF003'), null, { timeout: 20000 });
+  assert.ok(!(await door.evaluate(() => localStorage.getItem('door-pack:dev-afro'))).includes(A), 'the saved list holds no ticket tokens');
+  await door.context().setOffline(true);
+  // Search and admit with no signal.
+  await door.fill('#search', 'Offline');
+  await door.locator('#hits [data-code="MEM-0FF001"]').click();
+  await door.getByText(/entry confirmed/i).waitFor();
+  await door.locator('#out').getByText(/No signal: checked from the saved list/).waitFor();
+  await door.locator('#offBar').getByText(/1 waiting to send/).waitFor();
+  // The same guest again: refused from the list.
+  await door.click('#scanBlock summary'); await door.fill('#code', A); await door.click('#manual button');
+  await door.getByText(/already checked in/i).waitFor();
+  // A ticket let in by mistake: undone before it's sent.
+  await door.fill('#code', C); await door.click('#manual button'); await door.getByText(/entry confirmed/i).waitFor();
+  await door.click('#undo'); await door.getByText(/admission undone/i).waitFor();
+  // Another one, which a second phone also let in meanwhile.
+  await door.fill('#code', B); await door.click('#manual button'); await door.getByText(/entry confirmed/i).waitFor();
+  store.seed('tickets', B, { ...store.get('tickets', B).fields, status: 'used', checkedInAt: new Date().toISOString(), checkedInBy: 'someone-else' });
+  assert.equal(store.get('tickets', A).fields.status, 'valid', 'nothing reached the server yet');
+  // Signal back: everything sends by itself.
+  await door.context().setOffline(false);
+  await until(() => store.get('tickets', A).fields.status === 'used', 'the offline admission to arrive');
+  assert.equal(store.get('tickets', A).fields.checkedInOffline, true);
+  assert.equal(store.get('tickets', C).fields.status, 'valid', 'the undone one was never sent');
+  await door.locator('#twice').getByText(/Twice MEM-0FF002|Twice/).waitFor({ timeout: 20000 });
+  assert.equal(await door.evaluate(() => JSON.parse(localStorage.getItem('door-queue') || '[]').length), 0);
+  assert.deepEqual(door.errors, []);
+});
+
 test('door: a table is found by name and seated once; an admit tapped by mistake can be undone', async () => {
   store.seed('orders', 'e2etable01', { kind: 'table', status: 'confirmed', eventId: 'dev-afro', eventName: 'Afrobeats Friday', packageName: 'Floor Table', buyerName: 'Nana Tablebooker', buyerPhone: '0247770001', createdAt: new Date().toISOString() });
   const t = 'f'.repeat(56) + 'e2e0undo';
@@ -785,10 +823,18 @@ test('promos: the control room starts an automatic promo and a code promo; guest
 test('staff sign-in: the Human manager adds a waitress; her PIN is texted and shown to them; she signs in with it straight away, stays signed in the next day, can change it; forgot PIN texts a new one', async () => {
   const mgr = await phone(390);
   await signInAs(mgr, 'hr@dev'); await mgr.waitForURL(/hr\.html/);
-  await mgr.click('.bnav [data-k="staff"]'); await mgr.click('#addBtn'); await mgr.waitForSelector('#aRole');
+  await mgr.click('.bnav [data-k="staff"]'); await mgr.click('#addBtn'); await mgr.waitForSelector('#aRole', { state: 'attached' });
   assert.equal(await mgr.$eval('#aRole', e => e.value), '', 'no job is pre-selected');
-  assert.ok(!(await mgr.$$eval('#aRole option', os => os.map(o => o.value))).some(v => ['superAdmin', 'director', 'finance', 'hrManager'].includes(v)), 'the Human manager does not add directors, finance or admins (but can add managers and event managers)');
-  await mgr.fill('#aName', 'Abena Waitress'); await mgr.fill('#aPhone', '024 777 1001'); await mgr.selectOption('#aRole', 'waitStaff'); await mgr.click('#aBtn');
+  // Jobs are pictures; the Human manager sees no Owner or Finance tile, and Manager offers only the kinds HR may give.
+  const tiles = await mgr.$$eval('[data-job]', bs => bs.map(b => b.dataset.job));
+  assert.ok(!tiles.includes('owner') && !tiles.includes('finance'), 'the Human manager does not add directors, finance or admins');
+  await mgr.click('[data-job="floor"]');
+  const kinds = await mgr.$$eval('[data-kind]', bs => bs.map(b => b.dataset.kind));
+  assert.ok(kinds.includes('manager') && kinds.includes('eventManager') && !kinds.includes('hrManager'), 'but can add managers and event managers');
+  await mgr.fill('#aName', 'Abena Waitress'); await mgr.fill('#aPhone', '024 777 1001'); await mgr.click('[data-job="waiter"]');
+  // A second job: she also works the door.
+  await mgr.click('#aJob details summary'); await mgr.click('[data-extra="doorStaff"]');
+  await mgr.click('#aBtn');
   await mgr.locator('.pincards').getByText(/Texted to 024\*\*\*1001/).waitFor();
   const sms = store.sms.filter(x => x.to === '0247771001').at(-1).message;
   assert.match(sms, /Waiter \/ waitress/); const pin = /PIN: (\d{4})/.exec(sms)[1];
@@ -811,6 +857,9 @@ test('staff sign-in: the Human manager adds a waitress; her PIN is texted and sh
   await w.evaluate(() => localStorage.setItem('mem-staff-signed-in', String(Date.now() - 30 * 3600e3)));
   await w.reload(); await w.waitForSelector('#newTab');
   assert.match(w.url(), /waiter\.html/);
+  // Her second job: the door opens for her too, and each screen links to the other.
+  await w.click('#acctBtn'); await w.click('[data-job-link="doorStaff"]'); await w.waitForURL(/checkin\.html/); await w.waitForSelector('#ev');
+  await w.click('#acctBtn'); await w.locator('#acctMenu a', { hasText: 'My work screen' }).click(); await w.waitForURL(/waiter\.html/); await w.waitForSelector('#newTab');
 
   // Changing it is optional and simple.
   await w.click('#acctBtn'); await w.click('#changePin');
@@ -862,7 +911,7 @@ test('waiter: new tab → the bar → “I got them”; straight back to My tabl
   await w.locator('[data-act="delivered"]').waitFor({ timeout: 10000 }); await w.click('[data-act="delivered"]');
   await w.locator('.lines-list').getByText('1 × Club beer').waitFor({ timeout: 10000 });
   // Close tab → MoMo: a prompt on their phone and the invoice by text; it closes itself once paid.
-  await w.click('#close'); await w.click('#csMomo');
+  await w.click('#close'); await w.click('#csOther summary'); await w.click('#csMomo');
   await w.getByText(/approve on your phone/i).waitFor();
   const inv = store.sms.filter(x => x.to === '0245552121').at(-1).message;
   assert.match(inv, /MEMORIES INVOICE/); assert.match(inv, /1 x Club beer/); assert.match(inv, /bill\.html/);
@@ -911,16 +960,14 @@ test('stock, money and quick sales: finance buys drinks (in stock at once), the 
   await bar.locator('#msgTop').getByText(/Cash GHS 25 recorded/).waitFor();
   assert.ok(docs('tabs').some(t => t.soldAtBar && t.status === 'closed' && t.payments[0].method === 'cash'));
   await bar.click('[data-k="shift"]'); await bar.locator('#vShift').getByRole('heading', { name: 'Hand all my cash to the Manager' }).waitFor();
-  // A waiter's quick sale, by MoMo: the bar hands it over, the waiter taps "I got them", it closes.
+  // A waiter's quick sale, by MoMo: the bar hands it over and it closes by itself.
   const w = await phone(360); await signInAs(w, 'waiter2@dev'); await w.waitForURL(/waiter\.html/);
   await w.click('#quick'); await w.waitForURL(/#quick/); await w.click('[data-p="dev-m-shot"]'); await w.click('#send');
   await w.click('[data-pm="momo"]'); await w.fill('#psRef', '8812345678'); await w.click('#psGo');
   await w.waitForURL(/#tabs/); await w.locator('#msg').getByText(/MoMo GHS 30 recorded/).waitFor();
   await bar.click('[data-k="orders"]');
   await bar.locator('#rounds .ord').filter({ hasText: 'Quick sale' }).locator('[data-a="hand"]').click();
-  await w.locator('.tcard').filter({ hasText: 'Quick sale' }).first().click();
-  await w.locator('[data-act="delivered"]').waitFor({ timeout: 10000 }); await w.click('[data-act="delivered"]');
-  await w.locator('.say').getByText('Closed').waitFor({ timeout: 10000 });
+  await until(() => !docs('tabs').some(t => t.quick && !t.soldAtBar && t.status === 'open'), 'the quick sale closes once the bar hands it over');
   // Finance adds a bill due this month; the director sees what's still to pay.
   await fin.goto(`${base}/finance.html#budget`); await fin.click('#bAdd');
   await fin.fill('#blP', 'Staff salaries'); await fin.selectOption('#blC', 'staff'); await fin.fill('#blA', '8000'); await fin.click('#blGo');
@@ -1058,12 +1105,10 @@ test('tips: a waiter’s MoMo quick sale carries a tip for the DJ; the bar recor
   await bar.waitForSelector('.sheet #tipTo option[value]:not([value=""])', { state: 'attached' });
   await bar.fill('.sheet #tipAmt', '15'); await bar.click('#tsGo');
   await bar.locator('#msgTop').getByText(/Tip GHS 15 recorded/).waitFor();
-  // The waiter's quick sale is finished as usual: the bar hands it over, the waiter got them.
+  // The waiter's quick sale is finished as usual: the bar hands it over and it closes by itself.
   await bar.click('[data-k="orders"]');
   await bar.locator('#rounds .ord').filter({ hasText: 'Quick sale' }).locator('[data-a="hand"]').click();
-  await w.locator('.tcard').filter({ hasText: 'Quick sale' }).first().click();
-  await w.locator('[data-act="delivered"]').waitFor({ timeout: 10000 }); await w.click('[data-act="delivered"]');
-  await w.locator('.say').getByText('Closed').waitFor({ timeout: 10000 });
+  await until(() => !docs('tabs').some(t => t.quick && !t.soldAtBar && t.status === 'open'), 'the quick sale closes once the bar hands it over');
   // A QR guest adds a tip: the pay button shows drinks + tip.
   const g = await phone(360); await g.goto(`${base}/counter.html?s=0123456789abcdef0123456789abcdef`); await g.waitForSelector('#find');
   await g.locator('[data-p]').first().click(); await g.click('#dockBtn');
@@ -1104,7 +1149,7 @@ test('roles: Media runs the nights in the control room; the manager adds an expe
   await mgr.locator('h1', { hasText: 'Expenses' }).waitFor();
   await mgr.click('#exAdd'); await mgr.selectOption('#exCat', 'supplies'); await mgr.fill('#exDesc', 'Ice for the bar'); await mgr.fill('#exAmt', '40'); await mgr.click('#exGo');
   await mgr.locator('.tcard', { hasText: 'Ice for the bar' }).waitFor();
-  await mgr.click('.bnav [data-k="more"]'); await mgr.click('[data-more="nights"]');
+  await mgr.click('.bnav [data-k="more"]'); await mgr.click('#moreAll summary'); await mgr.click('[data-more="nights"]');
   await mgr.locator('h1', { hasText: 'Nights coming up' }).waitFor();
   assert.ok(await mgr.locator('.tcard').count() >= 1, 'the dev night is listed');
   const fin = await phone(390); await signInAs(fin, 'finance@dev'); await fin.waitForURL(/finance\.html/);
