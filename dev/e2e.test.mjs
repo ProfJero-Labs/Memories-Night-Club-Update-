@@ -1100,7 +1100,7 @@ test('roles: Media runs the nights in the control room; the manager adds an expe
   await mgr.locator('h1', { hasText: 'Expenses' }).waitFor();
   await mgr.click('#exAdd'); await mgr.selectOption('#exCat', 'supplies'); await mgr.fill('#exDesc', 'Ice for the bar'); await mgr.fill('#exAmt', '40'); await mgr.click('#exGo');
   await mgr.locator('.tcard', { hasText: 'Ice for the bar' }).waitFor();
-  await mgr.click('.bnav [data-k="more"]'); await mgr.click('[data-more="nights"]');
+  await mgr.click('.bnav [data-k="more"]'); await mgr.click('#moreAll summary'); await mgr.click('[data-more="nights"]');
   await mgr.locator('h1', { hasText: 'Nights coming up' }).waitFor();
   assert.ok(await mgr.locator('.tcard').count() >= 1, 'the dev night is listed');
   const fin = await phone(390); await signInAs(fin, 'finance@dev'); await fin.waitForURL(/finance\.html/);

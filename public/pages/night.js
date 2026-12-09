@@ -233,7 +233,13 @@ function more() {
     ['Sales', [['testmode', 'Test mode and voids', 'Practice runs; take back a sale that never happened']]],
     ['Records', [['nights', 'Nights coming up', 'Tickets sold, tables booked'], ['reports', 'Past nights', 'End-of-day reports'], ['@admin.html#members', 'Members', 'Members and passes']]],
   ];
-  const { box, close } = sheet(`<h2>More</h2>${groups.map(([g, items]) => `<p class="group-h">${esc(g)}</p><div class="more-list">${items.map(([k, l, sub]) => `<button type="button" data-more="${esc(k)}"><b>${esc(l)}</b><span>${esc(sub)}</span></button>`).join('')}</div>`).join('')}`, { label: 'More', full: true });
+  // The few things used most nights first; everything else stays one tap away, folded.
+  const top = director ? ['accounts', 'reports', 'bk-week', 'bk-overview', 'budget', 'salaries', 'staff'] : ['cash', 'payments', 'approvals', 'expenses', 'stock', 'purchases', 'tickets', 'accounts'];
+  const all = groups.flatMap(([, items]) => items);
+  const first = top.map(k => all.find(i => i[0] === k)).filter(Boolean);
+  const rest = groups.map(([g, items]) => [g, items.filter(i => !top.includes(i[0]))]).filter(([, items]) => items.length);
+  const btns = items => `<div class="more-list">${items.map(([k, l, sub]) => `<button type="button" data-more="${esc(k)}"><b>${esc(l)}</b><span>${esc(sub)}</span></button>`).join('')}</div>`;
+  const { box, close } = sheet(`<h2>More</h2>${btns(first)}<details class="fold" id="moreAll"><summary>Everything else (${rest.reduce((n, [, i]) => n + i.length, 0)})</summary>${rest.map(([g, items]) => `<p class="group-h">${esc(g)}</p>${btns(items)}`).join('')}</details>`, { label: 'More', full: true });
   $$('[data-more]', box).forEach(b => b.onclick = async () => {
     close(); const k = b.dataset.more;
     if (k === '@paystackdown') {
