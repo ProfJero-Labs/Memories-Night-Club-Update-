@@ -21,6 +21,7 @@ import { FORBIDDEN, bizDate, isDate, audit, int, ghs, paidNight } from './common
 import { billOf } from './tabs.js';
 import { ledgerSince } from './ledger.js';
 import { tipTotals } from './tips.js';
+import { checkExpense } from './books.js';
 
 export const EXPENSE_HANDS = ['superAdmin', 'director', 'manager', 'finance'];
 export const EXPENSE_CATEGORIES = { staff: 'Staff pay', dj: 'DJ and artists', rent: 'Rent', power: 'Light and water', fuel: 'Fuel / generator', security: 'Security', cleaning: 'Cleaning', repairs: 'Repairs', marketing: 'Adverts and promotion', supplies: 'Ice, cups and supplies', transport: 'Transport', commission: 'Commissions', loans: 'Staff loans', other: 'Other' };
@@ -33,17 +34,24 @@ export async function addExpense(env, b, user) {
   if (!requireRole(user, EXPENSE_HANDS)) return { error: 'The manager or finance records expenses.', status: 403 };
   const amount = int(b?.amountPesewas);
   if (!(amount >= 100)) return { error: 'Enter the amount (at least GHS 1).' };
-  if (!EXPENSE_CATEGORIES[b?.category]) return { error: 'Pick what it was for.' };
-  const description = clean(b?.description, 160);
-  if (!description) return { error: 'Say what it was, e.g. “DJ Kofi, Saturday”.' };
   const date = isDate(b?.date) ? b.date : bizDate();
   if (date > bizDate()) return { error: 'That date is in the future.' };
-  const eid = id(), limit = await expenseLimit(env, date.slice(0, 7));
-  const needsApproval = limit == null || amount > limit;
-  await setDoc(env, 'expenses', eid, { date, category: b.category, description, amountPesewas: amount, paidWith: PAID_WITH[b?.paidWith] ? b.paidWith : 'cash',
+  // Once finance has a budget by code for the month (Books), every expense names its budget line,
+  // and the budget decides: inside the line and the month's total it counts at once; over, it waits
+  // for a director (owner's rule, Dec 2026). Months without one keep the old limit rule.
+  const line = await checkExpense(env, { budgetCode: b?.budgetCode, amount, date });
+  if (line?.error) return line;
+  const category = line ? line.category : b?.category;
+  if (!EXPENSE_CATEGORIES[category]) return { error: 'Pick what it was for.' };
+  const description = clean(b?.description, 160);
+  if (!description) return { error: 'Say what it was, e.g. “DJ Kofi, Saturday”.' };
+  const eid = id(), limit = line ? null : await expenseLimit(env, date.slice(0, 7));
+  const needsApproval = line ? line.over : limit == null || amount > limit;
+  await setDoc(env, 'expenses', eid, { date, category, description, amountPesewas: amount, paidWith: PAID_WITH[b?.paidWith] ? b.paidWith : 'cash',
+    ...(line ? { budgetCode: line.code, glCode: line.glCode, ...(line.over ? { overBudget: line.why } : {}) } : {}),
     receipt: clean(b?.receipt, 60), recordedBy: uidOf(user), recordedByName: user.name || '', recordedRole: user.role, createdAt: now(), removed: false, ...(needsApproval ? { approval: 'pending' } : {}) });
-  await audit(env, user, 'EXPENSE_ADDED', { expenseId: eid, amountPesewas: amount, category: b.category, date, needsApproval });
-  return { id: eid, needsApproval, limitPesewas: limit };
+  await audit(env, user, 'EXPENSE_ADDED', { expenseId: eid, amountPesewas: amount, category, date, needsApproval, ...(line ? { budgetCode: line.code } : {}) });
+  return { id: eid, needsApproval, limitPesewas: limit, ...(line ? { budgetCode: line.code, overBudget: line.why } : {}) };
 }
 
 // The limit finance set in the month's budget (or the last budget that has one); null if none yet.
@@ -171,7 +179,7 @@ export async function moneyReport(env, user, q = {}) {
     ],
     drinks: { soldPesewas: drinksSold, costPesewas: drinksCost, profitPesewas: drinksSold - drinksCost, paidPesewas: drinksPaid, unpaidPesewas: sum(tabs.filter(t => t.status !== 'written_off'), t => t.bill.balancePesewas), rows: drinkRows.slice(0, 40), missingCost: noCost },
     purchases: buys.sort((a, b) => String(b.recordedAt).localeCompare(String(a.recordedAt))).slice(0, 50).map(d => ({ id: d.id, date: d.businessDate || nightKey(d.recordedAt), productName: d.productName, qty: d.confirmedQty ?? d.qty, costPesewas: buyCost(d), recordedByName: d.recordedByName, supplier: d.supplier || '' })),
-    expenses: expenses.sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 100).map(e => ({ id: e.id, date: e.date, category: e.category, categoryLabel: EXPENSE_CATEGORIES[e.category] || e.category, description: e.description, amountPesewas: e.amountPesewas, paidWith: PAID_WITH[e.paidWith] || '', recordedByName: e.recordedByName, removed: !!e.removed, approval: e.approval || '', decisionNote: e.decisionNote || '', decidedByName: e.decidedByName || '', removedReason: e.removedReason || '', removedByName: e.removedByName || '', canRemove: !e.removed && (e.recordedBy === uidOf(user) || !!requireRole(user, ['finance', 'director', 'superAdmin'])) })),
+    expenses: expenses.sort((a, b) => b.date.localeCompare(a.date) || String(b.createdAt).localeCompare(String(a.createdAt))).slice(0, 100).map(e => ({ id: e.id, date: e.date, budgetCode: e.budgetCode || '', overBudget: e.overBudget || '', category: e.category, categoryLabel: EXPENSE_CATEGORIES[e.category] || e.category, description: e.description, amountPesewas: e.amountPesewas, paidWith: PAID_WITH[e.paidWith] || '', recordedByName: e.recordedByName, removed: !!e.removed, approval: e.approval || '', decisionNote: e.decisionNote || '', decidedByName: e.decidedByName || '', removedReason: e.removedReason || '', removedByName: e.removedByName || '', canRemove: !e.removed && (e.recordedBy === uidOf(user) || !!requireRole(user, ['finance', 'director', 'superAdmin'])) })),
     byNight: [...days.values()].filter(d => d.inPesewas || d.outPesewas).map(d => ({ ...d, profitPesewas: d.inPesewas - d.outPesewas })).sort((a, b) => b.date.localeCompare(a.date)),
     serviceFees: { totalPesewas: sum(ledLive, r => r.serviceChargePesewas), payments: ledLive.filter(r => r.serviceChargePesewas > 0).length, note: 'Paid by customers on top of online and MoMo payments. Kept apart from the drinks and tables money above, and not counted as profit.' },
     paymentCosts: { processingFeesPesewas: sum(led.filter(r => r.feeStatus === 'actual'), r => r.processingFeePesewas), feesPending: led.filter(r => r.feeStatus !== 'actual').length,

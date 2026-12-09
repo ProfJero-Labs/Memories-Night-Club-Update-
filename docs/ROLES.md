@@ -13,7 +13,7 @@ doesn't get anyone past their role. The Firestore and Storage rules match for th
 | **Human manager** | Human manager page | Staff accounts (front office, security, bar, floor, cashier, DJ, MC, **Media**), salaries, loans, payroll, notices, feedback, performance reviews, customer reviews; free drinks and discounts on the floor | Money approvals, the website |
 | **Event manager** | Control room | Ticket money (tickets sold, payments, orders), organiser accounts, discounts, the door and gate sales, serving tables like a waiter | **The website and the nights (now Media's)** |
 | **Media** | Control room → Nights | **The website and the nights**: nights, tickets and prices, table packages, bottles sold online, promotions, the prize draw, guest lists, flyers and videos, event requests | Money, settings, the door, staff |
-| **Finance officer** | Finance | To pay (what directors approved), money, expenses, budget, stock and costs, end-of-day reports and sign-off, **each waiter's night and report**; **the night's finances, Paystack settlement matching, what was received**; views the service charge settings | Approve payments (directors do) |
+| **Finance officer** | Finance | To pay (what directors approved), money, expenses, budget, stock and costs, end-of-day reports and sign-off, **each waiter's night and report**; **the night's finances, Paystack settlement matching, what was received**; views the service charge settings; **the Books** (budget by code, a night's sales keyed in, the credit book, the drinks stock check, the opening balance: docs/BOOKS.md) | Approve payments (directors do) |
 | **Waiter / waitress** | My tables | Open tables (or walk-ins), send drinks, take cash or MoMo, send the bill, ask for approvals, their own report | See other waiters' money |
 | **Bar manager** | Bar (+ Accounts) | Everything a bartender does; approves the bar's stock (new stock, counts, corrections); receives waiters' and bartenders' cash and hands it to the Manager; **Night accounts**; find an order | Prices, payments, staff |
 | **Bartender** | Bar | The bar queue, handovers, quick sales, breakages, stock counts | Prices, approvals |
@@ -33,7 +33,7 @@ doesn't get anyone past their role. The Firestore and Storage rules match for th
 | Cash out | Manager, director, finance, admin |
 | Stock count correction | Manager, director, finance, **bar manager**, admin |
 | Salaries, loans, bills, commissions, drinks purchases | A director (finance then pays) |
-| An expense above the month's limit | A director |
+| An expense above the month's limit, or over its budget line or the month's budget (once a budget by code is uploaded) | A director |
 
 ## Who adds whom
 

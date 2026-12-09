@@ -22,6 +22,8 @@ const BY_FIELDS = ['createdBy', 'submittedBy', 'requestedBy', 'checkedBy', 'reco
 async function financeBlock(env, item, user) {
   if (Number(item.amountPesewas) > FINANCE_APPROVES_UP_TO) return 'Above GHS 2,000: a director approves this.';
   const doc = await getDoc(env, COLL[item.kind], item.id);
+  // Over the approved budget: only a director (owner's rule, Dec 2026).
+  if (item.kind === 'expense' && doc?.fields?.overBudget) return 'Over the budget: a director approves this.';
   if (BY_FIELDS.some(k => doc?.fields?.[k] && doc.fields[k] === uidOf(user))) return 'You recorded or checked this one: someone else approves it.';
   return null;
 }
@@ -50,7 +52,7 @@ async function allToApprove(env) {
     ...payouts.map(p => ({ kind: 'commission', id: p.id, title: `Commission: ${p.fields.name}`, amountPesewas: p.fields.amountPesewas, byName: p.fields.requestedByName, at: p.fields.requestedAt, detail: `${p.fields.deals} table deal${p.fields.deals > 1 ? 's' : ''} in ${monthLabel(p.fields.month)}` })),
     ...buys.map(r => ({ kind: 'purchase', id: r.id, title: `Buy drinks for ${r.fields.stationName}`, amountPesewas: r.fields.estTotalPesewas, byName: r.fields.requestedByName, at: r.fields.requestedAt, detail: `Checked by ${r.fields.checkedByName}${r.fields.checkNote ? `: ${r.fields.checkNote}` : ''}`,
       lines: r.fields.lines.map(l => ({ label: `${l.qty} × ${l.name}`, amountPesewas: l.qty * l.estUnitCostPesewas, sub: `has ${l.stockNow}${l.max ? `, max ${l.max}` : ''}` })) })),
-    ...exps.filter(e => !e.fields.removed).map(e => ({ kind: 'expense', id: e.id, title: `Expense: ${e.fields.description}`, amountPesewas: e.fields.amountPesewas, byName: e.fields.recordedByName, at: e.fields.createdAt, detail: `${EXPENSE_CATEGORIES[e.fields.category] || e.fields.category} · above the limit set in the budget` })),
+    ...exps.filter(e => !e.fields.removed).map(e => ({ kind: 'expense', id: e.id, title: `Expense: ${e.fields.description}`, amountPesewas: e.fields.amountPesewas, byName: e.fields.recordedByName, at: e.fields.createdAt, detail: e.fields.budgetCode ? `${e.fields.budgetCode} · ${e.fields.overBudget || 'over the budget'}` : `${EXPENSE_CATEGORIES[e.fields.category] || e.fields.category} · above the limit set in the budget` })),
   ].sort((a, b) => String(a.at).localeCompare(String(b.at)));
   return { items, totalPesewas: sum(items, i => i.amountPesewas) };
 }
