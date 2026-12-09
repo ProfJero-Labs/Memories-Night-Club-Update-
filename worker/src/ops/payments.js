@@ -17,7 +17,7 @@ import { FORBIDDEN, bizDate, dateOr, paidNight } from './common.js';
 import { billOf } from './tabs.js';
 
 const sum = (arr, f) => arr.reduce((n, x) => n + Number(f(x) || 0), 0);
-const METHOD = { cash: 'Cash', momo: 'MoMo', digital: 'Paystack', qr: 'Paystack' };
+const METHOD = { cash: 'Cash', momo: 'MoMo', digital: 'Paystack', qr: 'Paystack', bank: 'Bank transfer', pos: 'POS (card)' };
 const where = t => (t.quick ? (t.soldAtBar ? 'At the bar' : 'Quick sale') : t.table === 'Walk-in' ? 'No table' : `Table ${t.table}`);
 
 async function night(env, date) {

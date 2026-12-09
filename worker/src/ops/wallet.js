@@ -35,11 +35,12 @@ const sum = (xs, f) => xs.reduce((n, x) => n + Number(f(x) || 0), 0);
 
 // Paystack is down tonight (the admin turned it on for this night).
 export const paystackDownTonight = routes => routes?.paystackDown?.date && routes.paystackDown.date === bizDate();
-// Staff may not record "MoMo to the club's number" while the new rules are on (it skipped the rules
-// and couldn't be checked). Returns an error, or null when it's allowed.
+// Staff record money they received outside Paystack ("Paid another way": MoMo to the club, bank
+// transfer, POS card) unless the admin switched it off (routes.staffOutsideOk false; the November
+// rule). Returns an error, or null when it's allowed.
 export async function momoDirectBlocked(env) {
   const { routes } = await commercialConfig(env);
-  if (!routes?.enabled) return null;
+  if (!routes?.enabled || routes.staffOutsideOk !== false) return null;
   return { error: 'MoMo to the club’s number isn’t used any more. For a bill above the Paystack limit, close the tab with “MoMo to the wallet” (a manager confirms it). Otherwise: cash, or card / MoMo by Paystack.', code: 'momo_direct_off' };
 }
 
@@ -209,3 +210,38 @@ export async function evolveitOwedSummary(env) {
   return { unsettledPesewas: sum(rows, r => r.amountPesewas), rows: rows.length };
 }
 export { normalizePhone };
+
+// ── EvolveIT's part of money received outside Paystack (owner's decisions, 9 Dec 2026) ──
+// Paystack payments need nothing here: Paystack's split already sends the 5% to EvolveIT's account.
+// When staff record a payment they received another way, EvolveIT's part is worked out here and
+// written as an evolveit_charges row (source 'outside'), in the same transaction as the payment:
+//   bill above the Paystack limit, paid by MoMo or bank transfer → the flat charge (GHS 100), once
+//     per bill, paid by the customer on top (outsideBigFlat);
+//   bill at or below the limit, paid by MoMo, bank transfer or POS → `percent` (5%) of the amount,
+//     borne by the club (outsideSmallCharge). Cash never carries it (owner, 9 Dec 2026).
+// routes: commercialConfig's routes; tab: the tab's fields; bill: billOf(); amount: this payment.
+// Returns null, or { chargePesewas, kind: 'big' | 'small', customerPays }.
+export const OUTSIDE_METHODS = ['momo', 'bank', 'pos'];
+export function outsideCharge(routes, { tab, bill, method, amountPesewas }) {
+  if (!routes?.enabled) return null;
+  const big = Number(bill.totalPesewas) > Number(routes.paystackUpToPesewas);
+  if (big) {
+    if (!['momo', 'bank'].includes(method) || routes.outsideBigFlat === false) return null;
+    // Once per bill: not again if a flat charge (here, or through the wallet) is already on it.
+    if (tab.outsideChargeId || (tab.payments || []).some(p => Number(p.chargePesewas) > 0)) return null;
+    const flat = int(routes.bigFlatPesewas);
+    return flat ? { chargePesewas: flat, kind: 'big', customerPays: true } : null;
+  }
+  if (routes.outsideSmallCharge === false) return null;
+  if (!OUTSIDE_METHODS.includes(method)) return null;
+  const c = int(int(amountPesewas) * Number(routes.percent) / 100);
+  return c ? { chargePesewas: c, kind: 'small', customerPays: false } : null;
+}
+export const outsideChargeWrite = (env, cid, c, extra) => updateWrite(env, 'evolveit_charges', cid, { source: 'outside', reason: c.kind, amountPesewas: c.chargePesewas, status: 'unsettled', createdAt: now(), ...extra });
+// A bill paid another way while "MoMo to the wallet" was waiting on it: that wait is called off, so
+// the Manager's list doesn't keep asking for money that came by another route.
+export async function cancelWalletWaitFor(env, tabId, byName = '') {
+  const open = await queryWhere(env, 'wallet_payments', [{ field: 'tabId', value: tabId }, { field: 'status', value: 'waiting' }]);
+  for (const w of open) await setDoc(env, 'wallet_payments', w.id, { ...w.fields, status: 'cancelled', cancelledAt: now(), cancelledByName: byName, cancelReason: 'Paid another way' });
+  return open.length;
+}

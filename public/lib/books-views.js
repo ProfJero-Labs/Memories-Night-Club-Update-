@@ -68,7 +68,7 @@ export async function weekView(el, date) {
   el.innerHTML = '<div class="loading">Loading…</div>';
   const w = await sapi(`/api/ops/books/week${date ? `?date=${date}` : ''}`);
   const cols = [['Friday', w.friday], ['Saturday', w.saturday], ['Whole week', w.week]];
-  const lines = [['Sales', 'salesPesewas'], ['From the app', 'appPesewas'], ['Keyed in by finance', 'keyedPesewas'], ['Cash', 'cashPesewas'], ['MoMo', 'momoPesewas'], ['POS', 'posPesewas'], ['App / Paystack', 'appChannelPesewas'], ['Credit (owed)', 'creditPesewas'], ['Drinks', 'drinksPesewas'], ['Credit repaid', 'repaidPesewas'], ['Expenses', 'expensesPesewas'], ['Drinks bought', 'drinksBoughtPesewas']];
+  const lines = [['Sales', 'salesPesewas'], ['From the app', 'appPesewas'], ['Keyed in by finance', 'keyedPesewas'], ['Cash', 'cashPesewas'], ['MoMo', 'momoPesewas'], ['POS', 'posPesewas'], ['Bank transfer', 'bankPesewas'], ['App / Paystack', 'appChannelPesewas'], ['Credit (owed)', 'creditPesewas'], ['Drinks', 'drinksPesewas'], ['Credit repaid', 'repaidPesewas'], ['Expenses', 'expensesPesewas'], ['Drinks bought', 'drinksBoughtPesewas']];
   el.innerHTML = `<div style="display:grid;gap:14px"><h1 style="margin:0">The week</h1>
     <div style="display:flex;justify-content:space-between;align-items:center;gap:8px"><button class="sbtn" data-wk="${w.prev}">← Week before</button><b>${esc(w.label)}</b>${w.next ? `<button class="sbtn" data-wk="${w.next}">Next →</button>` : '<span></span>'}</div>
     <div class="wk-grid" role="table" aria-label="The week" style="display:grid;grid-template-columns:minmax(0,1.3fr) repeat(3,minmax(0,1fr));gap:0;font-size:14px;border:1px solid var(--line-2)">

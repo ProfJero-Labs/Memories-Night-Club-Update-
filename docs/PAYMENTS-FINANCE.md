@@ -30,7 +30,22 @@ developer commission below for every purchase: drinks, QR orders, tickets, gate 
   Each confirmed GHS 100 becomes a row in `evolveit_charges` (unsettled until the weekly settlement).
 - **Paystack is down tonight** (the admin only, More → Admin only): any bill can use the wallet at the customer's
   usual Paystack price; that charge is owed to EvolveIT the same way. It ends with the night.
-- With the rules on, staff can no longer record "MoMo to the club's number".
+- **Paid another way** (owner's decisions, 9 Dec 2026). Staff (waiters, bar, cashier, managers) may
+  record money they received outside Paystack on any bill: **MoMo** to the club (transaction ID),
+  **bank transfer** (reference) or **POS** card (slip number). Close tab → *Paid another way*, or
+  *Customer paid* for part of a bill. Each payment keeps who recorded it, when, how and the
+  reference (used once a night per method), and goes in the audit log. Paying a bill this way calls
+  off a waiting "MoMo to the wallet". EvolveIT's part is written as an `evolveit_charges` row
+  (source `outside`) in the same transaction:
+  - bill **at or below GHS 2,000**, paid by MoMo, bank or POS: **5% of the payment**, borne by the
+    club (the customer pays the bill price) — `outsideSmallCharge`;
+  - bill **above GHS 2,000**, paid by MoMo or bank: the **flat GHS 100**, once per bill, paid by the
+    customer on top — `outsideBigFlat`; POS above the limit carries nothing;
+  - **cash never carries a charge**.
+  Paystack payments need nothing recorded: Paystack's split already sends the 5% to EvolveIT's
+  account. The admin can switch "Paid another way" off again (`staffOutsideOk: false`), which
+  brings back the November rule. These payments are in the app, so Finance Books shows them under
+  their own channel (Cash, MoMo, POS, **Bank transfer**) and finance never keys them in again.
 - Every number (5%, 300, 2,000, 50/50, GHS 15, GHS 100) is a setting; each payment keeps a copy of
   the rule it was charged under. Logic: `public/lib/charge-rules.js` (shared by the pages and the
   Worker), `worker/src/lib/routes.js`, `worker/src/lib/fee.js` (serviceFee).

@@ -93,7 +93,7 @@ export async function week(env, user, { date } = {}) {
   const d = isDate(date) ? date : bizDate(), wd = (new Date(`${d}T12:00:00Z`).getUTCDay() + 6) % 7, mon = shift(d, -wd), sun = shift(mon, 6), fri = shift(mon, 4), sat = shift(mon, 5);
   const [{ nights }, out, expected] = await Promise.all([salesByNight(env, mon, sun), moneyOut(env, mon, sun), expectedMoney(env, sun <= bizDate() ? sun : bizDate())]);
   const col = n => n && { date: n.date, label: n.label, event: n.event?.name || '', salesPesewas: n.salesPesewas, appPesewas: n.appPesewas, keyedPesewas: n.keyedPesewas,
-    cashPesewas: n.byChannel.cash, momoPesewas: n.byChannel.momo, posPesewas: n.byChannel.pos, appChannelPesewas: n.byChannel.app, creditPesewas: n.byChannel.credit, drinksPesewas: n.byCategory.drinks,
+    cashPesewas: n.byChannel.cash, momoPesewas: n.byChannel.momo, posPesewas: n.byChannel.pos, bankPesewas: n.byChannel.bank, appChannelPesewas: n.byChannel.app, creditPesewas: n.byChannel.credit, drinksPesewas: n.byCategory.drinks,
     repaidPesewas: n.repaidPesewas, expensesPesewas: out.out[n.date]?.expensesPesewas || 0, drinksBoughtPesewas: out.out[n.date]?.drinksBoughtPesewas || 0, keyed: !!n.keyedAt };
   const whole = nights.reduce((a, n) => { const c = col(n); for (const k of Object.keys(c)) if (k.endsWith('Pesewas')) a[k] = (a[k] || 0) + c[k]; return a; }, {});
   const others = nights.filter(n => ![fri, sat].includes(n.date) && (n.salesPesewas || out.out[n.date]));

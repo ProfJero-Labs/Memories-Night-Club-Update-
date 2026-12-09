@@ -12,7 +12,7 @@ import { periodOf } from './money.js';
 const DAY = 864e5;
 const sum = (xs, f) => xs.reduce((n, x) => n + Number(f(x) || 0), 0);
 export const SALE_METHODS = { cash: 'Cash', momo: 'MoMo', digital: 'Paystack', qr: 'Paystack' };
-const FILTERS = { cash: 'Cash', phone: 'Paystack', momo: 'MoMo', unpaid: 'Not fully paid' };
+const FILTERS = { cash: 'Cash', phone: 'Paystack', momo: 'MoMo', bank: 'Bank transfer', pos: 'POS (card)', unpaid: 'Not fully paid' };
 const KEYS = m => (m === 'phone' ? ['digital', 'qr'] : [m]);
 const where = t => (t.quick ? (t.soldAtBar ? 'At the bar' : 'Quick sale') : !t.table || t.table === 'Walk-in' ? 'No table' : `Table ${String(t.table).replace(/^table\s*/i, '')}`);
 const STATUS = { paid: 'Paid', overpaid: 'Paid', part_paid: 'Part paid', unpaid: 'Not paid', written_off: 'Written off', empty: 'Nothing on it' };

@@ -189,3 +189,20 @@ test('small bottles come in crates of 24: the budget keeps crates, codes say so,
   const n = ok(await ctx.call('GET', '/api/ops/books/stock', { who: ctx.F1 }), 'check');
   assert.equal(n.check.rows.find(r => r.productId === 'beer').perPack, 24);
 });
+
+test('paid another way: bank and POS payments staff record show under their channel from the app, never to be keyed again', async () => {
+  const ctx = setup();
+  ok(await ctx.call('POST', '/api/ops/stock/received', { who: ctx.F1, body: { stationId: 'main', productId: 'beer', qty: 24, totalCostPesewas: 28800 } }), 'beer');
+  const pay = async (method, reference, qty) => {
+    const t = ok(await ctx.call('POST', '/api/ops/tabs/open', { who: ctx.W1, body: { table: '5' } }), 'tab');
+    const r = ok(await ctx.call('POST', '/api/ops/tabs/round', { who: ctx.W1, body: { tabId: t.id, lines: [{ productId: 'beer', qty }] } }), 'round');
+    ctx.store.seed('rounds', r.roundId || r.id, { ...ctx.store.get('rounds', r.roundId || r.id).fields, status: 'handed' });
+    return ok(await ctx.call('POST', '/api/ops/tabs/checkout', { who: ctx.W1, body: { tabId: t.id, method: 'paid_other', payMethod: method, reference } }), `${method} checkout`);
+  };
+  await pay('bank', 'BANK0001', 2);
+  await pay('pos', 'SLIP0001', 1);
+  const d = ok(await ctx.call('GET', `/api/ops/books/day?date=${bizDate()}`, { who: ctx.F1 }), 'day');
+  assert.deepEqual([d.app.bank.drinks, d.app.pos.drinks, d.app.app.drinks, d.appPesewas, d.keyedPesewas], [5000, 2500, 0, 7500, 0], 'from the app, under their own channel');
+  assert.equal(d.channels.bank, 'Bank transfer');
+  assert.ok(!d.keyedChannels.includes('bank'), 'bank is never keyed by finance');
+});

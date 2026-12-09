@@ -7,7 +7,7 @@
 //     once paid.
 //   Quick sale: pick drinks → Cash or MoMo → the bar makes it → "I got them" → done.
 // "Bookings": booked tables and the bottles they paid for. "My report": sales, cash, hand in, submit.
-import { $, $$, esc, tableBillLines, normalizePhone, loadFee, paystackOk, paystackLimit, momoDirectOff, walletOk, walletQr } from '../app.js';
+import { $, $$, esc, tableBillLines, normalizePhone, loadFee, paystackOk, paystackLimit, momoDirectOff, walletOk, walletQr, outsideExtra } from '../app.js';
 loadFee().catch(() => {});
 import { requireStaff, staffHeader, sapi } from '../staff.js';
 import { qrSvg } from '../ticket-art.js';
@@ -198,11 +198,13 @@ function closeSheet(t) {
     <div class="btn-row"><button class="big" id="csCash" ${canCash ? '' : 'disabled'}>Cash</button>${paystackOk(b.balancePesewas, b.totalPesewas) ? '<button class="big" id="csMomo">MoMo prompt</button>' : ''}</div>
     ${paystackOk(b.balancePesewas, b.totalPesewas) ? '' : `<p class="muted" style="margin:0">Bills above ${money(paystackLimit())} can’t be paid by a MoMo prompt.</p>`}
     ${walletOk(b.balancePesewas, b.totalPesewas) ? `<button class="big" id="csWallet">MoMo to the wallet</button><span class="hint" style="margin-top:-8px">The customer sends MoMo to the club’s wallet; a manager confirms it arrived.</span>` : ''}
-    ${canCash && !momoDirectOff() ? `<button class="big ghost" id="csClub">MoMo to the club’s number</button>
+    ${canCash && !momoDirectOff() ? `<button class="big ghost" id="csClub">Paid another way (MoMo, bank, POS)</button>
     <div id="csClubBox" hidden style="display:grid;gap:12px">
+      <div class="seg" role="radiogroup" aria-label="How they paid"><button type="button" class="mid on" data-om="momo" role="radio" aria-checked="true">MoMo</button><button type="button" class="mid" data-om="bank" role="radio" aria-checked="false">Bank</button><button type="button" class="mid" data-om="pos" role="radio" aria-checked="false">POS</button></div>
       <div id="csPaste"></div>
-      <div class="sfield"><label for="csRef">MoMo transaction ID</label><input id="csRef" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="From the MoMo text"><span class="hint">Fastest when it’s busy: no code from Paystack. Only record MoMo you can see arrived.</span></div>
-      <button class="big okc" id="csClubGo">Got ${money(b.balancePesewas)} MoMo · close</button></div>` : ''}
+      <div class="sfield"><label for="csRef" id="csRefL">MoMo transaction ID</label><input id="csRef" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="From the MoMo text"><span class="hint">Only record money you can see arrived (on the club’s MoMo phone, the bank app or the POS slip). Finance checks every reference.</span></div>
+      <div class="say" id="csExtra" hidden></div>
+      <button class="big okc" id="csClubGo">Got ${money(b.balancePesewas)} · close</button></div>` : ''}
     <button class="big ghost" id="csOwe">They can’t pay now: customer owes</button>
     <div id="csOweBox" hidden style="display:grid;gap:12px">
       <div class="sfield"><label for="csName">Customer’s name</label><input id="csName" maxlength="60" autocomplete="off" value="${esc(t.customerName || '')}"></div>
@@ -229,9 +231,33 @@ function closeSheet(t) {
   $('#csClub', box) && ($('#csClub', box).onclick = () => {
     $('#csClubBox', box).hidden = false; $('#csClub', box).hidden = true;
     $('#csPaste', box).append(pasteMomoButton(m => { if (m.ref) $('#csRef', box).value = m.ref; }));
-    $('#csRef', box).focus();
+    syncOther(); $('#csRef', box).focus();
   });
-  $('#csClubGo', box) && ($('#csClubGo', box).onclick = e => go('momo_club', e.currentTarget));
+  // Paid another way: MoMo to the club, bank transfer or POS card, with its reference. Above the
+  // Paystack limit, MoMo and bank carry the flat charge on top (owed to EvolveIT).
+  let other = 'momo';
+  function syncOther() {
+    $$('[data-om]', box).forEach(x => { x.classList.toggle('on', x.dataset.om === other); x.setAttribute('aria-checked', String(x.dataset.om === other)); });
+    $('#csRefL', box).textContent = { momo: 'MoMo transaction ID', bank: 'Bank transfer reference', pos: 'POS slip number' }[other];
+    $('#csRef', box).placeholder = { momo: 'From the MoMo text', bank: 'From the bank app or text', pos: 'Printed on the slip' }[other];
+    $('#csPaste', box).hidden = other !== 'momo';
+    const extra = outsideExtra(other, b.totalPesewas);
+    $('#csExtra', box).hidden = !extra;
+    if (extra) $('#csExtra', box).innerHTML = `<b>The customer sends ${money(b.balancePesewas + extra)}</b>The bill ${money(b.balancePesewas)} plus the ${money(extra)} charge on bills above ${money(paystackLimit())}.`;
+    $('#csClubGo', box).textContent = `Got ${money(b.balancePesewas + extra)} · close`;
+  }
+  $$('[data-om]', box).forEach(x => x.onclick = () => { other = x.dataset.om; syncOther(); $('#csRef', box).focus(); });
+  $('#csClubGo', box) && ($('#csClubGo', box).onclick = async e => {
+    const btn = e.currentTarget, ref = $('#csRef', box).value.trim();
+    if (phone() && !normalizePhone(phone())) return say($('#csMsg', box), 'That phone number doesn’t look right.', 'bad');
+    try {
+      const r = await busy(btn, () => sapi('/api/ops/tabs/checkout', { method: 'POST', body: { tabId: t.id, method: 'paid_other', payMethod: other, phone: phone(), ...(other === 'momo' ? { momoRef: ref } : { reference: ref }) } }), 'Closing…');
+      done(`${money(r.paidPesewas)} ${{ momo: 'MoMo', bank: 'bank transfer', pos: 'POS' }[other]} recorded. ${t.label} closed.${r.receiptSent ? ` Receipt texted to ${r.phoneHint}.` : ''}`);
+    } catch (err) {
+      if (err.code === 'at_bar' && err.data?.atBar) { close(); return atBarSheet(t, err.data.atBar); }
+      say($('#csMsg', box), err.status === 0 ? 'No connection. Nothing was recorded: try again.' : err.message, 'bad');
+    }
+  });
   $('#csWallet', box) && ($('#csWallet', box).onclick = e => go('wallet', e.currentTarget));
   // MoMo to the wallet: show the customer what to send, then wait for a manager to confirm it.
   // Nothing is handed over on a screenshot: the tab closes only when the manager confirms.
@@ -378,13 +404,14 @@ function sendInvoice(t) {
 // "Customer paid": cash (into your cash bag) or MoMo sent to the club's number (with its ID).
 function takePayment(t) {
   const { box, close } = sheet(`<h2>Customer paid · ${esc(t.label)}</h2>
-    <div class="seg" role="radiogroup" aria-label="How they paid"><button type="button" class="mid on" data-m="cash" role="radio" aria-checked="true">Cash</button>${momoDirectOff() ? '' : '<button type="button" class="mid" data-m="momo" role="radio" aria-checked="false">MoMo</button>'}</div>
+    <div class="seg" role="radiogroup" aria-label="How they paid"><button type="button" class="mid on" data-m="cash" role="radio" aria-checked="true">Cash</button>${momoDirectOff() ? '' : '<button type="button" class="mid" data-m="momo" role="radio" aria-checked="false">MoMo</button><button type="button" class="mid" data-m="bank" role="radio" aria-checked="false">Bank</button><button type="button" class="mid" data-m="pos" role="radio" aria-checked="false">POS</button>'}</div>
     ${moneyField('tcAmt', 'Amount paid (GHS)', (t.bill.balancePesewas / 100).toString(), `Still to pay: ${money(t.bill.balancePesewas)}.`)}
     <div id="tcMomo" hidden>
       <div id="tcPaste"></div>
       <div class="sfield"><label for="tcRef">MoMo transaction ID</label><input id="tcRef" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="From the MoMo text, e.g. 51234567890"><span class="hint">Check the customer’s MoMo text, or the club’s MoMo phone.</span></div>
       <div class="sfield"><label for="tcFrom">Paid from number (optional)</label><input id="tcFrom" type="tel" inputmode="tel" placeholder="024 123 4567"></div>
     </div>
+    <div class="sfield" id="tcOther" hidden><label for="tcRef2" id="tcRef2L">Reference</label><input id="tcRef2" maxlength="40" autocomplete="off" autocapitalize="characters"><span class="hint">Only record money you can see arrived. Finance checks every reference.</span></div>
     <p class="muted" id="tcHint" style="margin:0">Give change from the cash. Cash you take goes in your report.</p>
     <div id="tcTip"></div>
     <div id="tcMsg"></div><button class="big" id="tcGo">Record cash</button><button class="big ghost" data-close>Cancel</button>`, { label: 'Customer paid' });
@@ -396,16 +423,20 @@ function takePayment(t) {
     method = b.dataset.m; tb.method(method);
     $$('[data-m]', box).forEach(x => { x.classList.toggle('on', x === b); x.setAttribute('aria-checked', String(x === b)); });
     $('#tcMomo', box).hidden = method !== 'momo';
-    $('#tcHint', box).textContent = method === 'momo' ? 'Only record MoMo you can see arrived on the club’s number. Finance checks every ID.' : 'Give change from the cash. Cash you take goes in your report.';
-    $('#tcGo', box).textContent = method === 'momo' ? 'Record MoMo' : 'Record cash';
-    if (method === 'momo') $('#tcRef', box).focus();
+    $('#tcOther', box).hidden = !['bank', 'pos'].includes(method);
+    $('#tcRef2L', box).textContent = method === 'pos' ? 'POS slip number' : 'Bank transfer reference';
+    const extra = outsideExtra(method, t.bill.totalPesewas);
+    $('#tcHint', box).textContent = method === 'cash' ? 'Give change from the cash. Cash you take goes in your report.' : `Only record money you can see arrived. Finance checks every reference.${extra ? ` Above ${money(paystackLimit())} the customer also sends the ${money(extra)} charge (once per bill).` : ''}`;
+    $('#tcGo', box).textContent = { momo: 'Record MoMo', bank: 'Record bank transfer', pos: 'Record POS' }[method] || 'Record cash';
+    if (method === 'momo') $('#tcRef', box).focus(); else if (method !== 'cash') $('#tcRef2', box).focus();
   });
   $('#tcGo', box).onclick = async () => {
     try {
       const body = { tabId: t.id, method, amountPesewas: ghsIn($('#tcAmt', box).value), ...tb.value() };
       if (method === 'momo') Object.assign(body, { momoRef: $('#tcRef', box).value, momoFrom: $('#tcFrom', box).value.trim() || undefined });
+      if (['bank', 'pos'].includes(method)) body.reference = $('#tcRef2', box).value.trim();
       const r = await busy($('#tcGo', box), () => sapi('/api/ops/tabs/pay', { method: 'POST', body }));
-      const what = `${method === 'momo' ? 'MoMo recorded.' : 'Cash recorded.'}${tipSaid(r)}`;
+      const what = `${{ momo: 'MoMo recorded.', bank: 'Bank transfer recorded.', pos: 'POS payment recorded.' }[method] || 'Cash recorded.'}${tipSaid(r)}`;
       close(); if (r.closed) returnTo('tabs'); else route(); setTimeout(() => say($('#msg'), r.balancePesewas ? `${what} ${money(r.balancePesewas)} still to pay.` : r.closed ? `${what} Paid in full: ${t.label} is closed.` : `${what} The table is paid; it closes once the bar hands over the last drinks.`), 50);
     } catch (e) { say($('#tcMsg', box), e.message, 'bad'); }
   };
