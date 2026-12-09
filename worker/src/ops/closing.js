@@ -181,10 +181,12 @@ function salesFrom(data) {
   // MoMo sent straight to the club's number, recorded by staff with its transaction ID: finance
   // checks these against the MoMo statement (listed in the report).
   const momo = sum(tabPays.filter(p => p.method === 'momo'), p => p.amountPesewas) + qrWallet;
+  // Paid another way (owner, 9 Dec 2026): bank transfers and POS card payments staff recorded.
+  const bank = sum(tabPays.filter(p => p.method === 'bank'), p => p.amountPesewas), pos = sum(tabPays.filter(p => p.method === 'pos'), p => p.amountPesewas);
   const sales = sum(data.tabs, t => t.bill.totalPesewas) + qrValue;
   return {
     totals: {
-      salesPesewas: sales, paidPesewas: digital + cash + momo, digitalPesewas: digital, cashPesewas: cash, momoPesewas: momo,
+      salesPesewas: sales, paidPesewas: digital + cash + momo + bank + pos, digitalPesewas: digital, cashPesewas: cash, momoPesewas: momo, bankPesewas: bank, posPesewas: pos,
       owedPesewas: sum(data.tabs.filter(t => t.status !== 'written_off'), t => t.bill.balancePesewas), writtenOffPesewas: sum(data.tabs.filter(t => t.status === 'written_off'), t => t.bill.balancePesewas),
       discountsPesewas: sum(data.tabs, t => t.bill.discountPesewas), freeDrinksPesewas: sum(comps, l => l.compQty * l.unitPesewas), freeDrinksQty: sum(comps, l => l.compQty),
       cancelledOrders: cancelled.length, cancelledPesewas: sum(cancelled.flatMap(r => r.lines), lineValue),
@@ -194,7 +196,8 @@ function salesFrom(data) {
     },
     byStation: [...byStation.values()].filter(s => s.orders), byWaiter: [...byWaiter.values()].sort((a, b) => b.salesPesewas - a.salesPesewas),
     byProduct: [...byProduct.values()].sort((a, b) => b.valuePesewas - a.valuePesewas),
-    byMethod: [{ method: 'Paystack', amountPesewas: digital }, { method: 'MoMo', amountPesewas: momo }, { method: 'Cash (recorded)', amountPesewas: cash }],
+    byMethod: [{ method: 'Paystack', amountPesewas: digital }, { method: 'MoMo', amountPesewas: momo }, { method: 'Cash (recorded)', amountPesewas: cash }, ...(bank ? [{ method: 'Bank transfer', amountPesewas: bank }] : []), ...(pos ? [{ method: 'POS (card)', amountPesewas: pos }] : [])],
+    otherPayments: tabPays.filter(p => ['bank', 'pos'].includes(p.method)).map(p => ({ tabNumber: p.tabNumber, method: p.method, amountPesewas: p.amountPesewas, reference: p.reference || '', byName: p.byName || '', at: p.at })),
     momoPayments: tabPays.filter(p => p.method === 'momo').map(p => ({ tabNumber: p.tabNumber, amountPesewas: p.amountPesewas, momoRef: p.momoRef, momoFrom: p.momoFrom || '', byName: p.byName || '', at: p.at })),
     // Tips: the staff's money, not sales. MoMo tips share the payment's transaction ID (one MoMo for
     // bill and tip), so the MoMo statement = MoMo sales + MoMo tips.
@@ -211,7 +214,7 @@ function cashByPerson(data) {
   const people = new Map();
   const get = (uid, name) => people.get(uid) || people.set(uid, { uid, name: name || 'Staff', cashPesewas: 0, momoPesewas: 0, openTabs: 0, openPesewas: 0, handedIn: null }).get(uid);
   for (const t of data.tabs) {
-    for (const p of t.payments || []) if (p.by && p.method !== 'digital') { const x = get(p.by, p.byName); if (p.method === 'cash') x.cashPesewas += Number(p.amountPesewas || 0); else x.momoPesewas += Number(p.amountPesewas || 0); }
+    for (const p of t.payments || []) if (p.by && p.method !== 'digital') { const x = get(p.by, p.byName); if (p.method === 'cash') x.cashPesewas += Number(p.amountPesewas || 0); else if (p.method === 'momo') x.momoPesewas += Number(p.amountPesewas || 0); }
     if (t.status === 'open' && t.waiterUid) { const x = get(t.waiterUid, t.waiterName); x.openTabs += 1; x.openPesewas += t.bill.balancePesewas; }
   }
   for (const c of data.cash) { const x = people.get(c.uid); if (x) x.handedIn = c.receivedAt ? 'received' : c.status !== 'open' ? 'counted' : 'with them'; }

@@ -63,6 +63,7 @@ export async function nightAccounts(env, user, { date } = {}) {
   const owedTabs = tabs.filter(t => ['open', 'owed'].includes(t.status) && t.bill.balancePesewas > 0);
   const money = {
     cashPesewas: byMethod('cash'), momoPesewas: byMethod('momo') + sum(qr.filter(o => o.paidVia === 'wallet'), o => o.totalPesewas), onlinePesewas: byMethod('digital') + qrValue - sum(qr.filter(o => o.paidVia === 'wallet'), o => o.totalPesewas),
+    bankPesewas: byMethod('bank'), posPesewas: byMethod('pos'), // paid another way (owner, 9 Dec 2026)
     owedPesewas: sum(owedTabs, t => t.bill.balancePesewas),
     freePesewas: lineSum(handed, 'compQty'), brokenPesewas: lineSum(handed, 'brokenQty'), discountsPesewas: sum(tabs, t => t.bill.discountPesewas),
     pendingReturnsPesewas: lineSum(handed, 'returnPending'),
@@ -70,7 +71,7 @@ export async function nightAccounts(env, user, { date } = {}) {
     // Billed, but still at the bar (not given out yet): not part of what left the bar.
     stillAtBarPesewas: sum(atBar.flatMap(r => r.lines), l => l.qty * l.unitPesewas),
   };
-  money.receivedPesewas = money.cashPesewas + money.momoPesewas + money.onlinePesewas;
+  money.receivedPesewas = money.cashPesewas + money.momoPesewas + money.onlinePesewas + money.bankPesewas + money.posPesewas;
   const shouldMake = sum(bars, b => b.shouldMakePesewas), missing = sum(bars, b => b.missingPesewas), extra = sum(bars, b => b.extraPesewas);
   const accountedFor = money.receivedPesewas + money.owedPesewas + money.freePesewas + money.brokenPesewas + money.discountsPesewas + money.pendingReturnsPesewas + money.writtenOffPesewas - money.stillAtBarPesewas;
 
@@ -87,6 +88,7 @@ export async function nightAccounts(env, user, { date } = {}) {
       takenPesewas: sum(given.flatMap(r => r.lines), l => (l.qty - Number(l.returnedQty || 0)) * l.unitPesewas),
       soldPesewas: sum(mine, t => t.bill.totalPesewas),
       cashPesewas: sum(mp.filter(p => p.method === 'cash'), p => p.amountPesewas), momoPesewas: sum(mp.filter(p => p.method === 'momo'), p => p.amountPesewas), onlinePesewas: sum(mp.filter(p => p.method === 'digital'), p => p.amountPesewas),
+      otherPesewas: sum(mp.filter(p => ['bank', 'pos'].includes(p.method)), p => p.amountPesewas),
       owedPesewas: sum(owing, t => t.bill.balancePesewas),
       owing: owing.map(t => ({ tabNumber: t.number, table: t.table || '', customer: t.debt?.name || t.customerName || '', phoneKnown: !!(t.debt?.phone || t.customerPhone), status: t.status, balancePesewas: t.bill.balancePesewas })),
       freePesewas: lineSum(given, 'compQty'), brokenPesewas: lineSum(given, 'brokenQty'),

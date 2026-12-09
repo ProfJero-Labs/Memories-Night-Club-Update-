@@ -68,8 +68,9 @@ test('a live night, every role, with the owner’s payment rules on', async () =
 
   // ── Bar: a quick cash sale over the counter ──
   ok(await call('POST', '/api/ops/quick-sale', { who: 'b1', body: { stationId: 'main', fromBar: true, method: 'cash', lines: [{ productId: 'beer', qty: 2 }] } }), 'bar cash sale');
-  // MoMo to the club's number is not used any more.
-  assert.equal((await call('POST', '/api/ops/quick-sale', { who: 'b1', body: { stationId: 'main', fromBar: true, method: 'momo', momoRef: 'X1234567', lines: [{ productId: 'beer', qty: 1 }] } })).status, 400);
+  // MoMo to the club's number (paid another way, owner, 9 Dec 2026): allowed; 5% of it is owed to EvolveIT.
+  ok(await call('POST', '/api/ops/quick-sale', { who: 'b1', body: { stationId: 'main', fromBar: true, method: 'momo', momoRef: 'X1234567', lines: [{ productId: 'beer', qty: 1 }] } }), 'bar MoMo sale');
+  assert.ok(store.list('evolveit_charges').some(d => d.fields.source === 'outside' && d.fields.reason === 'small'), '5% of the MoMo sale owed to EvolveIT');
 
   // ── QR scan: Paystack, and cash at the bar ──
   const qr = ok(await call('POST', '/api/guest/counter/checkout', { body: { station: 'a'.repeat(32), phone: '0241234567', items: [{ itemId: 'beer', qty: 2 }] } }), 'QR order');
@@ -117,19 +118,19 @@ test('a live night, every role, with the owner’s payment rules on', async () =
   const s = ok(await call('GET', '/api/ops/sales', { who: 'm1' }), 'Manager: tonight').totals;
   assert.equal(s.cashPesewas, 10000 + 5000 + 2500, 'drinks cash');
   assert.equal(s.digitalPesewas, 5000 + 5000, 'Paystack: the two GHS 50 bills (without the charge)');
-  assert.equal(s.momoPesewas, 300000, 'MoMo to the wallet');
+  assert.equal(s.momoPesewas, 300000 + 2500, 'MoMo to the wallet, and the bar’s MoMo sale');
   ok(await call('GET', '/api/ops/payments', { who: 'm1' }), 'Manager: payments');
 
   // ── Directors: every sale, three ways to pay ──
   const sl = ok(await call('GET', '/api/ops/sales/list?period=today', { who: 'd1' }), 'director: every sale');
-  assert.deepEqual(Object.values(sl.methodOptions), ['Cash', 'Paystack', 'MoMo', 'Not fully paid']);
+  assert.deepEqual(Object.values(sl.methodOptions), ['Cash', 'Paystack', 'MoMo', 'Bank transfer', 'POS (card)', 'Not fully paid']);
   const labels = new Set(sl.sales.flatMap(x => x.payments.map(p => p.methodLabel)));
   for (const l of labels) assert.ok(['Cash', 'Paystack', 'MoMo'].includes(l), `only three ways to pay, not “${l}”`);
   const byPaystack = ok(await call('GET', '/api/ops/sales/list?period=today&method=phone', { who: 'd1' }), 'Paystack filter');
   assert.equal(byPaystack.totals.paidPesewas, 10000, 'Paystack: the bill-link tab + the QR order');
   ok(await call('GET', '/api/ops/money?period=today', { who: 'd1' }), 'director: money');
   const ev = ok(await call('GET', '/api/ops/evolveit', { who: 'd1' }), 'director: due to EvolveIT');
-  assert.ok(JSON.stringify(ev).includes('10000'), 'the GHS 100 on the big bill is owed to EvolveIT');
+  assert.equal(ev.totals.owedPesewas, 10000 + 125, 'the GHS 100 on the big bill, and 5% of the bar’s MoMo sale, are owed to EvolveIT');
   assert.equal((await call('GET', '/api/ops/evolveit', { who: 'f1' })).status, 403, 'finance doesn’t see EvolveIT');
   const how = ok(await call('GET', '/api/ops/commercial', { who: 'd1' }), 'director: how customers pay');
   assert.deepEqual([how.routes.enabled, how.canEdit], [true, false]);

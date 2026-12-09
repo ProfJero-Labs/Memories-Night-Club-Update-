@@ -103,3 +103,16 @@ test('test mode: sales are stamped, no SMS, no MoMo prompt; "clear test sales" v
   assert.ok(live.test !== true);
   assert.ok(store.sms.length > smsBefore, 'texts are back on');
 });
+
+test('voiding a tab takes out EvolveIT’s unsettled charge on it; a settled one blocks the void', async () => {
+  const { store, call } = setup();
+  const date = new Date().toISOString().slice(0, 10), at = new Date().toISOString();
+  for (const n of [1, 2]) store.seed('tabs', `t${n}`, { number: n, businessDate: date, status: 'closed', waiterUid: 'w1', payments: [{ id: `p${n}`, method: 'momo', amountPesewas: 300000 }], discounts: [], createdAt: at });
+  store.seed('evolveit_charges', 'c1', { tabId: 't1', businessDate: date, amountPesewas: 10000, status: 'unsettled' });
+  store.seed('evolveit_charges', 'c2', { tabId: 't2', businessDate: date, amountPesewas: 10000, status: 'settled' });
+  assert.match((await call('POST', '/api/ops/sales/void', { who: 'dir', body: { kind: 'tab', id: 't2', reason: 'test' } })).data.error, /already settled/);
+  assert.equal(store.get('tabs', 't2').fields.status, 'closed', 'nothing changed');
+  ok(await call('POST', '/api/ops/sales/void', { who: 'dir', body: { kind: 'tab', id: 't1', reason: 'test' } }), 'void');
+  assert.equal(store.get('evolveit_charges', 'c1'), null, 'EvolveIT is no longer owed for it');
+  assert.ok(store.get('evolveit_charges', 'c2'));
+});

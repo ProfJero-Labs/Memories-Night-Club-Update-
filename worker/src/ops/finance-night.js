@@ -25,7 +25,7 @@ import { commercialConfig, serviceChargeOf, commissionOf } from '../lib/fee.js';
 export const FINANCE_VIEW = ['superAdmin', 'director', 'finance'];
 export const COMMISSION_PAYERS = ['superAdmin', 'director'];
 const sum = (xs, f) => xs.reduce((n, x) => n + Number(f(x) || 0), 0);
-const CHANNELS = { cash: 'Cash', momo_direct: 'MoMo', mobile_money: 'Paystack (MoMo on their phone)', card: 'Paystack (card)', other: 'Paystack (other)' };
+const CHANNELS = { cash: 'Cash', momo_direct: 'MoMo', bank: 'Bank transfer', pos: 'POS (card)', mobile_money: 'Paystack (MoMo on their phone)', card: 'Paystack (card)', other: 'Paystack (other)' };
 const paystackChannel = ch => (ch === 'mobile_money' || ch === 'card' ? ch : 'other');
 const KIND = { ticket: 'Tickets online', table: 'Table booking', installment_topup: 'Pay in bits', gate: 'Gate (MoMo)', tab: 'Bill (MoMo/card)', counter: 'QR bar order' };
 
@@ -76,7 +76,7 @@ export async function nightFinance(env, user, { date, channel = 'all' } = {}) {
   const txs = [];
   for (const t of tabs) for (const p of t.payments || []) {
     if (p.method === 'digital') continue; // through Paystack: listed from its checkout below
-    txs.push({ reference: p.id || '', kind: 'tab', label: `Tab ${t.number}${t.table ? ` · ${t.table}` : ''}`, channel: p.method === 'cash' ? 'cash' : 'momo_direct', status: 'completed', at: p.at, productPesewas: Number(p.amountPesewas || 0), serviceChargePesewas: 0, tipPesewas: 0, collectedPesewas: Number(p.amountPesewas || 0), byName: p.byName || t.waiterName || '', momoRef: p.momoRef || '' });
+    txs.push({ reference: p.id || '', kind: 'tab', label: `Tab ${t.number}${t.table ? ` · ${t.table}` : ''}`, channel: p.method === 'cash' ? 'cash' : ['bank', 'pos'].includes(p.method) ? p.method : 'momo_direct', status: 'completed', at: p.at, productPesewas: Number(p.amountPesewas || 0), serviceChargePesewas: 0, tipPesewas: 0, collectedPesewas: Number(p.amountPesewas || 0), byName: p.byName || t.waiterName || '', momoRef: p.momoRef || p.reference || '' });
   }
   for (const o of orders.filter(x => x.channel === 'gate' && x.paidWith !== 'momo')) txs.push({ reference: o.reference || o.id, kind: 'gate', label: `Gate: ${o.kind === 'table' ? o.packageName : `${o.quantity} × ${o.ticketTypeName}`}`, channel: 'cash', status: 'completed', at: o.createdAt, productPesewas: Number(o.amountPesewas || 0), serviceChargePesewas: 0, tipPesewas: 0, collectedPesewas: Number(o.amountPesewas || 0), byName: o.soldByName || '' });
   const byRef = new Map(ledger.map(r => [r.reference, r]));

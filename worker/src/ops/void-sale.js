@@ -6,7 +6,7 @@
 // sales, the seller's cash for the night, the door's numbers, the tickets stop working, and the
 // ticket or table is back on sale.
 //   tab    its orders are cancelled, its payments move to voidedPayments (out of the seller's cash),
-//          its tips are cancelled, status 'voided'
+//          its tips are cancelled, EvolveIT's unsettled charge on it is removed, status 'voided'
 //   gate   a door sale paid in cash: the order is 'voided', its tickets cancelled and their check-in
 //          taken back, the stock put back, and the cash taken out of the seller's cash session
 // Not voidable: anything paid through Paystack (real money moved: refund it instead), a tip already
@@ -43,11 +43,15 @@ async function voidTabSale(env, user, tabId, reason, { test = false } = {}) {
   const bill = billOf(f, rounds);
   const tips = (await queryWhere(env, 'tips', [{ field: 'tabId', value: tabId }])).filter(x => x.fields.status !== 'cancelled');
   if (tips.some(x => x.fields.status === 'paid')) return { error: 'A tip on this sale was already paid out. Ask finance to sort that first.' };
+  // The part owed to EvolveIT on a MoMo payment taken outside Paystack goes with the sale, unless it was already settled.
+  const charges = await queryWhere(env, 'evolveit_charges', [{ field: 'tabId', value: tabId }]);
+  if (charges.some(c => c.fields.status === 'settled')) return { error: 'EvolveIT’s share of this sale was already settled. A director has to sort that out first.' };
   const at = now(), payIds = new Set(pays.map(p => p.id));
   const writes = [
     updateWrite(env, 'tabs', tabId, { ...f, status: 'voided', voidedAt: at, voidedBy: uidOf(user), voidedByName: user.name || '', voidReason: reason, ...(test ? { voidedAsTest: true } : {}),
       voidedPayments: pays, voidedTotalPesewas: bill.totalPesewas, payments: [], pending: null }),
     ...rounds.filter(r => r.status !== 'cancelled').map(({ id: rid, ...r }) => updateWrite(env, 'rounds', rid, { ...r, status: 'cancelled', cancelledAt: at, cancelledByName: user.name || '', cancelReason: `Sale voided: ${reason}` })),
+    ...charges.map(c => deleteWrite(env, 'evolveit_charges', c.id)),
     ...tips.map(x => updateWrite(env, 'tips', x.id, { ...x.fields, status: 'cancelled', cancelledAt: at, cancelReason: 'Sale voided' })),
   ];
   // Out of the seller's cash for the night.

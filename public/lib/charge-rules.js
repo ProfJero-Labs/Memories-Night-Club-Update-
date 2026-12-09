@@ -24,6 +24,16 @@ export const DEFAULT_ROUTES = {
   venueSharePercent: 50,          // above GHS 300, the venue's part of the charge
   customerMinPesewas: 1500,       // above GHS 300, the customer still pays at least GHS 15
   bigFlatPesewas: 10000,          // above GHS 2,000: the flat charge on MoMo to the wallet
+  // Paid another way (owner's decision, 9 Dec 2026): staff may record money they received outside
+  // Paystack (MoMo to the club, bank transfer, POS card) on any bill, with a reference. Off = the
+  // November rule (no "MoMo to the club's number").
+  staffOutsideOk: true,
+  // Above the Paystack limit, a bill paid by MoMo or bank transfer still carries the flat charge
+  // (bigFlatPesewas), owed to EvolveIT, however it was received (owner kept it, 9 Dec 2026).
+  outsideBigFlat: true,
+  // At or below the Paystack limit, a payment received outside Paystack (MoMo, bank, POS) owes
+  // EvolveIT `percent` of it, borne by the club (owner, 9 Dec 2026). Cash never carries it.
+  outsideSmallCharge: true,
   paystackFeePercent: 1.95,       // only for estimates shown before paying; the real fee is Paystack's
   paystackSubaccount: 'ACCT_89qd3ub03w61erk', // the partner's Paystack subaccount: his share goes straight to him
   bigWalletNumber: '0595986313',  // the partner's MoMo merchant wallet, for bills above the Paystack limit

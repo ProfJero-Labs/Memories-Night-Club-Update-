@@ -97,8 +97,12 @@ export const paystackLimit = () => (PR ? Number(PR.paystackUpToPesewas) : null);
 export const walletQr = pesewas => (PR?.bigWalletQr ? ghqrFor(PR.bigWalletQr, pesewas) : '');
 // The flat charge on a big bill paid by MoMo to the wallet (GHS 100).
 export const bigFlat = () => (PR ? Number(PR.bigFlatPesewas || 0) : 0);
-// The new rules are on: staff no longer record "MoMo to the club's number" (big bills use the wallet).
-export const momoDirectOff = () => !!PR;
+// Staff may record money received outside Paystack ("Paid another way": MoMo to the club, bank
+// transfer, POS), unless the admin switched it off (owner's decision, 9 Dec 2026).
+export const momoDirectOff = () => !!PR && PR.staffOutsideOk === false;
+// What the customer adds on top when a bill above the Paystack limit is paid by MoMo or bank
+// transfer outside Paystack: the flat charge (GHS 100), owed to EvolveIT. 0 otherwise.
+export const outsideExtra = (method, whole) => (PR && PR.outsideBigFlat !== false && ['momo', 'bank'].includes(method) && Number(whole) > Number(PR.paystackUpToPesewas) ? Number(PR.bigFlatPesewas || 0) : 0);
 // MoMo to the partner's wallet is offered: a bill above the Paystack limit, or Paystack down tonight.
 export const walletOk = (pesewas, whole) => !!PR && (!paystackOk(pesewas, whole) || !!PR.paystackDownTonight);
 // "Service charge (5%, capped at GHS 100)": the label wherever the charge is shown.

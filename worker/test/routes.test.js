@@ -233,14 +233,80 @@ test('the wallet is only for big bills, unless the admin says Paystack is down t
   assert.deepEqual([s.wallet.reason, s.wallet.duePesewas, s.wallet.chargePesewas], ['paystack_down', 102500, 2500], 'GHS 1,000 bill: the customer’s usual 25');
 });
 
-test('with the new rules on, staff can’t record “MoMo to the club’s number” any more', async () => {
-  const ctx = setupLive();
+// "Paid another way" (owner, 9 Dec 2026): staff record money received outside Paystack.
+async function smallTab(ctx, qty = 2) {
   const t = (await ctx.call('POST', '/api/ops/tabs/open', { who: 'manager', body: { table: '3' } })).data;
-  const r = (await ctx.call('POST', '/api/ops/tabs/round', { who: 'manager', body: { tabId: t.id, lines: [{ productId: 'beer', qty: 1 }] } })).data;
+  const r = (await ctx.call('POST', '/api/ops/tabs/round', { who: 'manager', body: { tabId: t.id, lines: [{ productId: 'beer', qty }] } })).data;
   ctx.store.seed('rounds', r.roundId || r.id, { ...ctx.store.get('rounds', r.roundId || r.id).fields, status: 'handed' });
+  return t;
+}
+const charges = ctx => ctx.store.list('evolveit_charges').map(d => d.fields);
+
+test('paid another way, small bill: MoMo to the club is allowed again; 5% of it is owed to EvolveIT automatically, paid by the club; cash owes nothing', async () => {
+  const ctx = setupLive();
+  const t = await smallTab(ctx);
+  const r = await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'momo', amountPesewas: 2500, momoRef: 'MP999888777' } });
+  assert.equal(r.status, 200, r.data.error);
+  assert.deepEqual([r.data.evolveitPesewas, r.data.chargeKind], [125, 'small']);
+  const pay = ctx.store.get('tabs', t.id).fields.payments[0];
+  assert.deepEqual([pay.method, pay.momoRef, pay.byName, pay.markedPaid, pay.evolveitPesewas, pay.chargePesewas], ['momo', 'MP999888777', 'Akos Manager', true, 125, undefined], 'who, how, the reference; the customer paid no extra');
+  assert.deepEqual(charges(ctx).map(c => [c.source, c.reason, c.amountPesewas, c.status, c.method]), [['outside', 'small', 125, 'unsettled', 'momo']]);
+  assert.ok(ctx.store.list('audit_logs').some(d => d.fields.action === 'MOMO_PAYMENT' && d.fields.evolveitPesewas === 125));
+  // The same transaction ID can't pay twice.
+  assert.match((await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'momo', amountPesewas: 2500, momoRef: 'MP999888777' } })).data.error, /already recorded/);
+  // Cash stays free of the charge.
+  assert.equal((await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'cash', amountPesewas: 2500 } })).status, 200);
+  assert.equal(charges(ctx).length, 1, 'cash: nothing owed to EvolveIT');
+  assert.equal(ctx.store.get('tabs', t.id).fields.status, 'closed', 'paid in full: closed');
+  // A MoMo quick sale owes the 5% too.
+  assert.equal((await ctx.call('POST', '/api/ops/quick-sale', { who: 'manager', body: { lines: [{ productId: 'beer', qty: 1 }], method: 'momo', momoRef: 'MP999888776' } })).status, 200);
+  assert.deepEqual(charges(ctx).map(c => c.amountPesewas).sort(), [125, 125]);
+});
+
+test('paid another way: bank transfer and POS need a reference, used once; checkout closes the tab and texts the receipt', async () => {
+  const ctx = setupLive();
+  const t = await smallTab(ctx);
+  assert.match((await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t.id, method: 'paid_other', payMethod: 'bank', phone: '0244445555' } })).data.error, /bank transfer reference/);
+  assert.match((await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t.id, method: 'paid_other', payMethod: 'cheque', reference: 'X1' } })).data.error, /MoMo, bank transfer or POS/);
+  const c = await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t.id, method: 'paid_other', payMethod: 'bank', reference: 'GCB-778899', phone: '0244445555' } });
+  assert.equal(c.status, 200, c.data.error);
+  assert.deepEqual([c.data.closed, c.data.payMethod, c.data.paidPesewas, c.data.evolveitPesewas, c.data.receiptSent], [true, 'bank', 5000, 250, true]);
+  const tab = ctx.store.get('tabs', t.id).fields;
+  assert.deepEqual([tab.status, tab.payments[0].method, tab.payments[0].reference], ['closed', 'bank', 'GCB-778899']);
+  assert.match(ctx.store.sms.at(-1).message, /MEMORIES RECEIPT.*Bank transfer GHS 50/);
+  const t2 = await smallTab(ctx);
+  assert.match((await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t2.id, method: 'paid_other', payMethod: 'bank', reference: 'gcb-778899' } })).data.error, /already recorded/, 'same reference, same method: refused');
+  const p = await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t2.id, method: 'paid_other', payMethod: 'pos', reference: 'SLIP0042' } });
+  assert.equal(p.status, 200, p.data.error);
+  assert.deepEqual(charges(ctx).map(x => [x.method, x.amountPesewas]).sort(), [['bank', 250], ['pos', 250]]);
+});
+
+test('paid another way, big bill: MoMo or bank owes EvolveIT the flat GHS 100 once (the customer pays it); POS owes nothing; a waiting wallet payment is called off', async () => {
+  const ctx = setupLive();
+  const t = await bigTab(ctx); // GHS 3,000
+  const w = (await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t.id, method: 'wallet', phone: '0244445555' } })).data.wallet;
+  assert.equal(w.status, 'waiting');
+  const a = await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'momo', amountPesewas: 200000, momoRef: 'MP111222333' } });
+  assert.deepEqual([a.status, a.data.evolveitPesewas, a.data.chargeKind], [200, 10000, 'big']);
+  assert.equal(ctx.store.get('tabs', t.id).fields.payments[0].chargePesewas, 10000, 'the customer paid the GHS 100 on top');
+  const b = await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'bank', amountPesewas: 100000, reference: 'BANK5566' } });
+  assert.equal(b.data.evolveitPesewas, undefined, 'once per bill');
+  assert.deepEqual(charges(ctx).map(x => [x.reason, x.amountPesewas]), [['big', 10000]]);
+  assert.equal(ctx.store.get('wallet_payments', w.id).fields.status, 'cancelled', 'paid another way: the wallet wait is off');
+  assert.equal(ctx.store.get('tabs', t.id).fields.status, 'closed');
+  const t2 = await bigTab(ctx);
+  const c = await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t2.id, method: 'paid_other', payMethod: 'pos', reference: 'SLIP7788' } });
+  assert.deepEqual([c.status, c.data.evolveitPesewas], [200, 0]);
+  assert.equal(charges(ctx).length, 1);
+});
+
+test('the admin can switch "paid another way" off again (the November rule)', async () => {
+  const ctx = setupLive();
+  const doc = ctx.store.get('settings', 'commercial').fields;
+  ctx.store.seed('settings', 'commercial', { ...doc, routes: { ...doc.routes, staffOutsideOk: false } });
+  const t = await smallTab(ctx, 1);
   assert.equal((await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'momo', amountPesewas: 2500, momoRef: 'MP999888777' } })).data.code, 'momo_direct_off');
-  assert.equal((await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t.id, method: 'momo_club', momoRef: 'MP999888777' } })).data.code, 'momo_direct_off');
-  assert.equal((await ctx.call('POST', '/api/ops/quick-sale', { who: 'manager', body: { lines: [{ productId: 'beer', qty: 1 }], method: 'momo', momoRef: 'MP999888776' } })).data.code, 'momo_direct_off');
+  assert.equal((await ctx.call('POST', '/api/ops/tabs/checkout', { who: 'manager', body: { tabId: t.id, method: 'paid_other', payMethod: 'bank', reference: 'BANK1234' } })).data.code, 'momo_direct_off');
   assert.equal((await ctx.call('POST', '/api/ops/tabs/pay', { who: 'manager', body: { tabId: t.id, method: 'cash', amountPesewas: 2500 } })).status, 200, 'cash still fine');
 });
 

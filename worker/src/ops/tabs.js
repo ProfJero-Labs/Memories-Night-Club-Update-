@@ -27,7 +27,7 @@ import { addMoves, stockError } from './stock.js';
 import { prepareTip, tipFields, textTip, phoneOf, guestTipPeople } from './tips.js';
 import { paymentAlert } from './alerts.js';
 import { momoPrompt, submitMomoCode } from '../lib/momo.js';
-import { startWallet, momoDirectBlocked, billWallet, walletInvoiceSms } from './wallet.js';
+import { startWallet, momoDirectBlocked, billWallet, walletInvoiceSms, outsideCharge, outsideChargeWrite, OUTSIDE_METHODS, cancelWalletWaitFor } from './wallet.js';
 import { serviceFee, commercialConfig } from '../lib/fee.js';
 
 export const BOSS = ['superAdmin', 'director', 'manager'];
@@ -102,7 +102,7 @@ const tabView = (t, rounds, { full = true } = {}) => {
     id: t.id, number: t.number, label: `Tab ${t.number}`, quick: !!t.quick, businessDate: t.businessDate, table: t.table || '', customerName: t.customerName || '', customerPhoneHint: t.customerPhone ? maskPhone(t.customerPhone) : '',
     waiterUid: t.waiterUid, waiterName: t.waiterName, stationId: t.stationId, stationName: t.stationName, status: t.status, payStatus: bill.status, payLabel: PAY_LABEL[bill.status],
     booking: t.booking ? { code: t.booking.code, packageName: t.booking.packageName, minSpendPesewas: t.booking.minSpendPesewas, prepaidPesewas: t.booking.prepaidPesewas, how: t.booking.how, bottles: t.booking.bottles || [], drinkRequest: t.booking.drinkRequest || '' } : null,
-    bill, payments: (t.payments || []).map(p => ({ method: p.method, label: p.viaWallet ? METHOD_LABEL.wallet : METHOD_LABEL[p.method] || p.method, amountPesewas: p.amountPesewas, at: p.at, byName: p.byName || '', momoRef: p.momoRef || '' })),
+    bill, payments: (t.payments || []).map(p => ({ method: p.method, label: p.viaWallet ? METHOD_LABEL.wallet : METHOD_LABEL[p.method] || p.method, amountPesewas: p.amountPesewas, at: p.at, byName: p.byName || '', momoRef: p.momoRef || p.reference || '', markedPaid: !!p.markedPaid })),
     openRounds: rounds.filter(r => !['delivered', 'cancelled'].includes(r.status)).length, walletWait: t.walletWait || '',
     ...(full ? { rounds: rounds.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map(roundView), billUrl: null } : {}),
     createdAt: t.createdAt,
@@ -448,22 +448,30 @@ async function staffRecord(env, user) { return (await getDoc(env, 'users', uidOf
 // only if a manager ticked "Can collect cash" on their staff record.
 export const PAY_TAKERS = [...CASH_TAKERS, 'waitStaff', 'barManager', 'barStaff', 'eventManager'];
 export async function canTakeCash(env, user) { return requireRole(user, PAY_TAKERS) || (await staffRecord(env, user)).canCollectCash === true; }
-export const METHOD_LABEL = { cash: 'Cash', momo: 'MoMo', digital: 'Paystack', wallet: 'MoMo' };
+export const METHOD_LABEL = { cash: 'Cash', momo: 'MoMo', digital: 'Paystack', wallet: 'MoMo', bank: 'Bank transfer', pos: 'POS (card)' };
 
 // "Customer paid": cash (into this person's cash bag for the night) or MoMo sent straight to the
 // club's MoMo number. A MoMo payment needs the transaction ID from the MoMo text, so finance can
 // match it on the MoMo statement; the same ID can't be recorded twice in a night.
 // A tip can come with it ({ tipPesewas, tipToUid }): kept apart from the bill (it's the staff
 // member's money, see tips.js). With MoMo it shares the payment's transaction ID.
+// Paid another way (owner, 9 Dec 2026): staff may also record a bank transfer or a POS card payment
+// they received, with its reference ({ method: 'bank' | 'pos', reference }). Who, when, how and the
+// reference are kept on the payment and in the audit log; EvolveIT's part (ops/wallet.js
+// outsideCharge) is written in the same go.
 export async function recordPayment(env, b, user) {
-  const method = b?.method === 'momo' ? 'momo' : 'cash';
+  const method = OUTSIDE_METHODS.includes(b?.method) ? b.method : 'cash';
   const tip = await prepareTip(env, b); if (tip.error) return tip;
-  const r = await (method === 'momo' ? recordMomo(env, b, user, tip) : recordCash(env, b, user, tip));
-  if (r.recorded && !tip.none) { r.tip = { toName: tip.to.name, amountPesewas: tip.amount }; await textTip(env, await phoneOf(env, tip.to.uid), tip, method); }
+  const r = await (method === 'cash' ? recordCash(env, b, user, tip) : recordOutside(env, b, user, tip, method));
+  if (r.recorded && !tip.none) { r.tip = { toName: tip.to.name, amountPesewas: tip.amount }; await textTip(env, await phoneOf(env, tip.to.uid), tip, method === 'cash' ? 'cash' : 'momo'); }
   // MoMo to the club's number: the Manager is texted (cash is counted at the cash count instead).
   if (r.recorded && method === 'momo') await paymentAlert(env, { amountPesewas: int(b?.amountPesewas), kind: 'momo', where: `Tab ${r.tabNumber}`, byName: user.name, tipPesewas: tip.none ? 0 : tip.amount });
   // Fully paid: the tab closes by itself.
-  if (r.recorded && !r.balancePesewas) r.closed = await closeIfPaid(env, String(b?.tabId || ''), { byName: user.name || '' });
+  if (r.recorded && !r.balancePesewas) {
+    const tw = await getDoc(env, 'tabs', String(b?.tabId || ''));
+    if (tw?.fields?.walletWait) { await cancelWalletWaitFor(env, tw.id, user.name || ''); await setDoc(env, 'tabs', tw.id, { ...tw.fields, walletWait: '' }); }
+    r.closed = await closeIfPaid(env, String(b?.tabId || ''), { byName: user.name || '' });
+  }
   return r;
 }
 // The cashier takes cash for a bill: like any payment, a bill paid in full closes by itself.
@@ -488,15 +496,28 @@ export async function momoCheck(env, b, date) {
   return { ref, from };
 }
 
-async function recordMomo(env, b, user, tip = null) {
+// A bank transfer or POS slip reference: needed, and only once a night for that method.
+export async function refCheck(env, b, date, method) {
+  const ref = String(b?.reference || b?.momoRef || '').toUpperCase().replace(/[^A-Z0-9.\-/]/g, '').slice(0, 40);
+  if (ref.length < 4) return { error: method === 'pos' ? 'Enter the POS slip number (at least 4 letters or numbers).' : 'Enter the bank transfer reference (at least 4 letters or numbers).' };
+  const tonight = await queryWhere(env, 'tabs', [{ field: 'businessDate', value: date }]);
+  const dup = tonight.find(t => (t.fields.payments || []).some(p => p.method === method && p.reference === ref));
+  if (dup) return { error: `That reference is already recorded (Tab ${dup.fields.number}). Check it.` };
+  return { ref, from: '' };
+}
+
+async function recordOutside(env, b, user, tip, method) {
   const off = await momoDirectBlocked(env); if (off) return off;
+  // Tips are paid out as cash or MoMo (tips.js); a tip in a bank transfer or on a POS slip is recorded on its own.
+  if (method !== 'momo' && tip && !tip.none) return { error: 'Record the tip on its own (Record a tip): a bank or POS payment covers the bill only.' };
   if (!(await canTakeCash(env, user))) return { error: 'Your job doesn’t include recording payments. Send the customer to the cashier.', status: 403 };
   const amount = int(b?.amountPesewas);
   if (!(amount >= 100)) return { error: 'Enter the amount (at least GHS 1).' };
   const date = bizDate(), closed = await closedError(env, date); if (closed) return closed;
-  const m = await momoCheck(env, b, date); if (m.error) return m;
+  const m = method === 'momo' ? await momoCheck(env, b, date) : await refCheck(env, b, date, method); if (m.error) return m;
   const { ref, from } = m;
   const tabId = String(b?.tabId || '');
+  const { routes } = await commercialConfig(env);
   return withTransaction(env, async tx => {
     const t = foundFields(await batchGet(env, [`tabs/${tabId}`], tx), `/tabs/${tabId}`);
     if (!t) return { error: 'Tab not found.', status: 404 };
@@ -504,13 +525,18 @@ async function recordMomo(env, b, user, tip = null) {
     const bill = billOf(t.fields, await roundsOf(env, tabId));
     if (amount > bill.balancePesewas) return { error: bill.balancePesewas ? `The balance is ${ghs(bill.balancePesewas)}. Record that amount; anything extra goes back to the customer.` : 'This tab is already paid.' };
     const payId = id(), at = now();
-    const pay = { id: payId, method: 'momo', amountPesewas: amount, at, businessDate: date, by: uidOf(user), byName: user.name || '', byNick: user.nickname || '', momoRef: ref, momoFrom: from };
+    const charge = outsideCharge(routes, { tab: t.fields, bill, method, amountPesewas: amount }), cid = charge ? id() : '';
+    const refs = method === 'momo' ? { momoRef: ref, momoFrom: from } : { reference: ref };
+    const pay = { id: payId, method, amountPesewas: amount, at, businessDate: date, by: uidOf(user), byName: user.name || '', byNick: user.nickname || '', ...refs, markedPaid: true,
+      ...(charge ? { evolveitPesewas: charge.chargePesewas, evolveitChargeId: cid, ...(charge.customerPays ? { chargePesewas: charge.chargePesewas } : {}) } : {}) };
+    const tipRef = method === 'momo' ? { momoRef: ref, momoFrom: from } : {};
     await commitTx(env, [
-      updateWrite(env, 'tabs', tabId, { ...t.fields, payments: [...(t.fields.payments || []), pay] }),
-      updateWrite(env, 'audit_logs', id(), { action: 'MOMO_PAYMENT', actorUid: uidOf(user), actorName: user.name || '', tabId, amountPesewas: amount, momoRef: ref, ...(tip && !tip.none ? { tipPesewas: tip.amount, tipToUid: tip.to.uid } : {}), timestamp: at }),
-      ...tipWrite(env, tip, { method: 'momo', source: 'tab', user, date, at, momoRef: ref, momoFrom: from, tabId, tabNumber: t.fields.number, paymentId: payId }),
+      updateWrite(env, 'tabs', tabId, { ...t.fields, payments: [...(t.fields.payments || []), pay], ...(charge?.kind === 'big' ? { outsideChargeId: cid } : {}) }),
+      updateWrite(env, 'audit_logs', id(), { action: method === 'momo' ? 'MOMO_PAYMENT' : method === 'bank' ? 'BANK_PAYMENT' : 'POS_PAYMENT', actorUid: uidOf(user), actorName: user.name || '', tabId, amountPesewas: amount, ...refs, ...(charge ? { evolveitPesewas: charge.chargePesewas } : {}), ...(tip && !tip.none ? { tipPesewas: tip.amount, tipToUid: tip.to.uid } : {}), timestamp: at }),
+      ...(charge ? [outsideChargeWrite(env, cid, charge, { businessDate: date, tabId, tabNumber: t.fields.number, paymentId: payId, method, reference: ref })] : []),
+      ...tipWrite(env, tip, { method: method === 'momo' ? 'momo' : method, source: 'tab', user, date, at, ...tipRef, tabId, tabNumber: t.fields.number, paymentId: payId }),
     ], tx);
-    return { recorded: true, method: 'momo', balancePesewas: bill.balancePesewas - amount, receiptId: payId, tabNumber: t.fields.number };
+    return { recorded: true, method, balancePesewas: bill.balancePesewas - amount, receiptId: payId, tabNumber: t.fields.number, ...(charge ? { evolveitPesewas: charge.chargePesewas, chargeKind: charge.kind } : {}) };
   });
 }
 
@@ -590,7 +616,10 @@ export async function quickSale(env, b, user) {
   if (method === 'momo') { const off = await momoDirectBlocked(env); if (off) return off; momo = await momoCheck(env, b, date); if (momo.error) return momo; }
   else { bag = await cashBag(env, user, date); if (bag.error) return bag; }
   const tabId = id(), rid = id(), payId = id(), at = now(), uid = uidOf(user), byName = user.name || '', test = await isTestMode(env);
-  const pay = { id: payId, method, amountPesewas: total, at, businessDate: date, by: uid, byName, ...(momo ? { momoRef: momo.ref, momoFrom: momo.from } : { sessionId: bag.sid }) };
+  // MoMo received outside Paystack: EvolveIT's part (ops/wallet.js outsideCharge), written with the sale.
+  const charge = momo ? outsideCharge((await commercialConfig(env)).routes, { tab: {}, bill: { totalPesewas: total }, method, amountPesewas: total }) : null, cid = charge ? id() : '';
+  const pay = { id: payId, method, amountPesewas: total, at, businessDate: date, by: uid, byName, ...(momo ? { momoRef: momo.ref, momoFrom: momo.from, markedPaid: true } : { sessionId: bag.sid }),
+    ...(charge ? { evolveitPesewas: charge.chargePesewas, evolveitChargeId: cid, ...(charge.customerPays ? { chargePesewas: charge.chargePesewas } : {}) } : {}) };
   const round = { tabId, businessDate: date, stationId: st.id, waiterUid: uid, waiterName: byName, table: 'Quick sale', lines, note: '', createdAt: at, sentBy: uid, quick: true,
     ...(fromBar ? { status: 'delivered', handedAt: at, handedBy: uid, handedByName: byName, receivedAt: at, deliveredAt: at, soldAtBar: true } : { status: 'waiting' }) };
   const number = await withTransaction(env, async tx => {
@@ -600,8 +629,9 @@ export async function quickSale(env, b, user) {
     const writes = [
       updateWrite(env, 'counters', key, { n }),
       updateWrite(env, 'tabs', tabId, { number: n, businessDate: date, stationId: st.id, stationName: st.fields.name, table: 'Quick sale', customerName: clean(b?.customerName, 60), customerPhone: custPhone || (momo?.from || ''), quick: true, soldAtBar: fromBar,
-        waiterUid: uid, waiterName: byName, status: fromBar ? 'closed' : 'open', ...(fromBar ? { closedAt: at, closedByName: byName } : {}), billToken: id(), payments: [pay], discounts: [], createdAt: at, ...(test ? { test: true } : {}) }),
+        waiterUid: uid, waiterName: byName, status: fromBar ? 'closed' : 'open', ...(fromBar ? { closedAt: at, closedByName: byName } : {}), billToken: id(), payments: [pay], discounts: [], createdAt: at, ...(charge?.kind === 'big' ? { outsideChargeId: cid } : {}), ...(test ? { test: true } : {}) }),
       updateWrite(env, 'rounds', rid, { ...round, tabNumber: n }),
+      ...(charge ? [outsideChargeWrite(env, cid, charge, { businessDate: date, tabId, tabNumber: n, paymentId: payId, method, reference: momo.ref })] : []),
       updateWrite(env, 'audit_logs', id(), { action: method === 'momo' ? 'QUICK_SALE_MOMO' : 'QUICK_SALE_CASH', actorUid: uid, actorName: byName, tabId, amountPesewas: total, fromBar, ...(momo ? { momoRef: momo.ref } : {}), ...(tip.none ? {} : { tipPesewas: tip.amount, tipToUid: tip.to.uid }), timestamp: at }),
       ...tipWrite(env, tip, { method, source: 'quick', user, date, at, tabId, tabNumber: n, paymentId: payId, ...(momo ? { momoRef: momo.ref, momoFrom: momo.from } : {}) }),
     ];
@@ -722,15 +752,23 @@ export async function checkoutTab(env, b, user) {
   }
   // MoMo sent straight to the club's number (no Paystack, so no OTP and no service charge): the
   // transaction ID from the MoMo text is recorded for what's left, then the tab closes.
-  if (b?.method === 'momo_club') {
+  // Paid another way (owner, 9 Dec 2026): money the staff member received outside Paystack (MoMo
+  // to the club, bank transfer, POS card), with its reference; the invoice is still texted as the
+  // receipt. 'momo_club' is the older name for MoMo. { payMethod: momo | bank | pos, momoRef | reference }
+  if (b?.method === 'momo_club' || b?.method === 'paid_other') {
+    const payMethod = b?.method === 'momo_club' ? 'momo' : b?.payMethod;
+    if (!OUTSIDE_METHODS.includes(payMethod)) return { error: 'How did they pay: MoMo, bank transfer or POS?' };
     const off = await momoDirectBlocked(env); if (off) return off;
+    let r = null;
     if (bill.balancePesewas > 0) {
-      const r = await recordPayment(env, { tabId: t.id, method: 'momo', amountPesewas: bill.balancePesewas, momoRef: b?.momoRef, momoFrom: b?.momoFrom }, user);
+      r = await recordPayment(env, { tabId: t.id, method: payMethod, amountPesewas: bill.balancePesewas, momoRef: b?.momoRef, momoFrom: b?.momoFrom, reference: b?.reference }, user);
       if (r.error) return r;
     }
-    const c = await closeTab(env, { tabId: t.id }, user);
+    const c = r?.closed ? { closed: true } : await closeTab(env, { tabId: t.id }, user);
     if (c.error) return c;
-    return { method: 'momo_club', closed: true, momoPesewas: bill.balancePesewas };
+    let receipt = false;
+    if (phone && bill.totalPesewas) { const fresh = await getDoc(env, 'tabs', t.id); receipt = await sendSms(env, phone, invoiceText(env, fresh.fields, billOf(fresh.fields, rounds))); }
+    return { method: b.method, payMethod, closed: true, momoPesewas: payMethod === 'momo' ? bill.balancePesewas : 0, paidPesewas: bill.balancePesewas, chargeKind: r?.chargeKind || '', evolveitPesewas: r?.evolveitPesewas || 0, receiptSent: receipt, phoneHint: phone ? maskPhone(phone) : '' };
   }
   // Cash: what's left, into the waiter's cash for the night; then the tab closes.
   if (bill.balancePesewas > 0) {
@@ -775,7 +813,7 @@ export function invoiceText(env, tab, bill) {
   if (bill.lines.length > 8) items.push(`+ ${bill.lines.length - 8} more on the link`);
   // Something left to pay: an INVOICE. Nothing left: a RECEIPT, saying how it was paid and who
   // recorded it, so a customer who hasn't paid can't be told they have without seeing who said so.
-  const how = (tab.payments || []).map(p => `${p.method === 'cash' ? 'Cash' : 'MoMo'} ${ghs(p.amountPesewas)}${p.method === 'digital' ? ' (confirmed by Paystack)' : p.byName ? ` (taken by ${p.byNick || String(p.byName).split(/\s+/)[0]})` : ''}`);
+  const how = (tab.payments || []).map(p => `${p.method === 'digital' ? 'MoMo' : METHOD_LABEL[p.method] || 'MoMo'} ${ghs(p.amountPesewas)}${p.method === 'digital' ? ' (confirmed by Paystack)' : p.byName ? ` (taken by ${p.byNick || String(p.byName).split(/\s+/)[0]})` : ''}`);
   const due = bill.balancePesewas > 0;
   // One paragraph (it reads across the phone, not down it), the link last.
   const extras = [bill.minimumTopUpPesewas ? `Unspent minimum spend +${ghs(bill.minimumTopUpPesewas)}` : '', bill.discountPesewas ? `Discount -${ghs(bill.discountPesewas)}` : '',
@@ -819,7 +857,7 @@ export async function publicBill(env, token) {
   const ww = t.fields.walletWait ? (await getDoc(env, 'wallet_payments', t.fields.walletWait))?.fields : null;
   const walletWait = ww && ww.status === 'waiting' ? { duePesewas: ww.duePesewas, billPesewas: ww.billPesewas, chargePesewas: ww.chargePesewas, code: ww.code, number: ww.wallet.number, name: ww.wallet.name, claimedTxId: ww.claimedTxId || '' } : null;
   return { codeNeeded, walletWait, open: t.fields.status === 'open', menuUrl, bill: { label: `Tab ${t.fields.number}`, table: t.fields.table, waiterFirstName: t.fields.waiterNickname || String(t.fields.waiterName || '').split(/\s+/)[0], date: t.fields.businessDate, lines: bill.lines, grossPesewas: bill.grossPesewas, discountPesewas: bill.discountPesewas, minimumTopUpPesewas: bill.minimumTopUpPesewas, minSpendPesewas: bill.minSpendPesewas, prepaidPesewas: bill.prepaidPesewas, prepaidHow: bill.prepaidHow, totalPesewas: bill.totalPesewas, paidPesewas: bill.paidPesewas, balancePesewas: bill.balancePesewas, status: bill.status, statusLabel: PAY_LABEL[bill.status],
-    payments: (t.fields.payments || []).map(p => ({ method: p.method === 'cash' ? 'Cash' : 'MoMo', amountPesewas: p.amountPesewas, at: p.at })), paying: !!(t.fields.pending && Date.now() - new Date(t.fields.pending.at).getTime() < 30 * 60e3) },
+    payments: (t.fields.payments || []).map(p => ({ method: p.method === 'digital' || p.viaWallet ? 'MoMo' : METHOD_LABEL[p.method] || 'MoMo', amountPesewas: p.amountPesewas, at: p.at })), paying: !!(t.fields.pending && Date.now() - new Date(t.fields.pending.at).getTime() < 30 * 60e3) },
     // A tip with the payment: for their waiter by default, or anyone on the team.
     tip: { people: (await guestTipPeople(env)).people, defaultId: t.fields.waiterUid || '' } };
 }

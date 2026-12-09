@@ -27,7 +27,8 @@ import { requireRole } from '../lib/auth.js';
 import { FORBIDDEN, bizDate, isDate, audit, int, who, paidNight } from './common.js';
 import { BOOKS_EDIT, BOOKS_VIEW, allCodes } from './books.js';
 
-export const CHANNELS = { cash: 'Cash', momo: 'MoMo', pos: 'POS (card machine)', app: 'App / Paystack', credit: 'Credit (owed)' };
+// bank: bank transfers staff recorded in the app ("paid another way", owner, 9 Dec 2026); never keyed.
+export const CHANNELS = { cash: 'Cash', momo: 'MoMo', pos: 'POS (card machine)', bank: 'Bank transfer', app: 'App / Paystack', credit: 'Credit (owed)' };
 export const KEYED_CHANNELS = ['cash', 'momo', 'pos'];
 export const CATEGORIES = { drinks: 'Drinks', tickets: 'Tickets', tables: 'Tables', other: 'Other' };
 const REPAY_METHODS = { cash: 'Cash', momo: 'MoMo', pos: 'POS', bank: 'Bank' };
@@ -47,8 +48,9 @@ export async function appFigures(env, from, to) {
     queryRecent(env, 'tabs', 'createdAt', since, 20000), queryRecent(env, 'counter_orders', 'createdAt', since, 20000), queryRecent(env, 'orders', 'createdAt', new Date(Date.parse(`${from}T00:00:00Z`) - 120 * DAY), 20000),
     queryRecent(env, 'rounds', 'createdAt', since, 40000),
   ]);
-  const days = new Map(), day = d => days.get(d) || days.set(d, { sales: blank(), repaid: { cash: 0, momo: 0, app: 0 } }).get(d);
-  const chan = m => (m === 'cash' ? 'cash' : m === 'momo' ? 'momo' : 'app');
+  const days = new Map(), day = d => days.get(d) || days.set(d, { sales: blank(), repaid: { cash: 0, momo: 0, pos: 0, bank: 0, app: 0 } }).get(d);
+  // Staff-recorded MoMo, bank and POS payments are in the app, so finance never keys them again.
+  const chan = m => (['cash', 'momo', 'pos', 'bank'].includes(m) ? m : 'app');
   const drinksByProduct = {};
   // Tabs: a payment on the tab's own night is a sale; a payment on a debt after it was owed is a repayment.
   for (const t of tabsRaw.map(x => ({ id: x.id, ...x.fields }))) {
@@ -109,7 +111,7 @@ export async function salesByNight(env, from, to) {
   const [app, credit, keyedDocs, evs] = await Promise.all([appFigures(env, from, to), creditFigures(env, from, to), listDocs(env, 'fin_days'), eventsByNight(env, from, to)]);
   const keyed = Object.fromEntries(keyedDocs.filter(d => d.id >= from && d.id <= to).map(d => [d.id, d.fields]));
   return { nights: datesBetween(from, to).map(d => {
-    const a = app.days.get(d) || { sales: blank(), repaid: { cash: 0, momo: 0, app: 0 } }, k = keyedOf(keyed[d]), cr = credit.given[d] || {};
+    const a = app.days.get(d) || { sales: blank(), repaid: { cash: 0, momo: 0, pos: 0, bank: 0, app: 0 } }, k = keyedOf(keyed[d]), cr = credit.given[d] || {};
     const total = blank();
     for (const c of Object.keys(CHANNELS)) for (const cat of Object.keys(CATEGORIES)) total[c][cat] = a.sales[c][cat] + (k[c]?.[cat] || 0) + (c === 'credit' ? Number(cr[cat] || 0) : 0);
     const chTot = Object.fromEntries(Object.keys(CHANNELS).map(c => [c, sum(Object.values(total[c]), x => x)]));
@@ -118,8 +120,8 @@ export async function salesByNight(env, from, to) {
     const rp = credit.repaid[d] || {};
     return { date: d, label: dayLabel(d), weekday: new Date(`${d}T12:00:00Z`).getUTCDay(), event: evs[d] || null, app: a.sales, keyed: k, credit: cr, total, byChannel: chTot, byCategory: catTot,
       appPesewas: appTot, keyedPesewas: keyedTot, salesPesewas: appTot + keyedTot, receivedPesewas: appTot + keyedTot - chTot.credit,
-      repaid: { cash: a.repaid.cash + Number(rp.cash || 0), momo: a.repaid.momo + Number(rp.momo || 0), pos: Number(rp.pos || 0), bank: Number(rp.bank || 0), app: a.repaid.app },
-      repaidPesewas: a.repaid.cash + a.repaid.momo + a.repaid.app + sum(Object.values(rp), x => x),
+      repaid: { cash: a.repaid.cash + Number(rp.cash || 0), momo: a.repaid.momo + Number(rp.momo || 0), pos: a.repaid.pos + Number(rp.pos || 0), bank: a.repaid.bank + Number(rp.bank || 0), app: a.repaid.app },
+      repaidPesewas: a.repaid.cash + a.repaid.momo + a.repaid.pos + a.repaid.bank + a.repaid.app + sum(Object.values(rp), x => x),
       note: keyed[d]?.note || '', keyedByName: keyed[d]?.byName || '', keyedAt: keyed[d]?.at || null };
   }), events: app.events, drinksByProduct: app.drinksByProduct };
 }
