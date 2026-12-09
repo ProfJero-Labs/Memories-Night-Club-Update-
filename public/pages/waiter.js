@@ -83,11 +83,11 @@ async function tabsList() {
 // An open tab on My tables: its two next steps right on it.
 const card = t => t.status !== 'open' || t.quick ? doneCard(t) : `<div class="tcard ${t.openRounds ? 'warn' : ''}" style="cursor:default">
   <button type="button" class="tcard-open" data-tab="${esc(t.id)}"><span class="row"><span class="t">${esc(t.label)} · ${esc(t.table)}</span><span class="amt">${money(t.bill.balancePesewas || t.bill.totalPesewas)}</span></span>
-  <span class="row"><span class="sub">${t.customerName ? `${esc(t.customerName)} · ` : ''}${t.openRounds ? `${t.openRounds} order${t.openRounds > 1 ? 's' : ''} to collect` : 'All collected'}</span>${st(t.payStatus, t.payLabel)}</span></button>
+  <span class="row"><span class="sub">${t.customerName ? `${esc(t.customerName)} · ` : ''}${t.openRounds ? `${t.openRounds} order${t.openRounds > 1 ? 's' : ''} at the bar` : 'All with you'}</span>${st(t.payStatus, t.payLabel)}</span></button>
   <span class="btn-row"><button type="button" class="mid" data-more="${esc(t.id)}">Add drinks</button><button type="button" class="mid okc" data-pay="${esc(t.id)}">Close tab</button>${!t.openRounds && t.payStatus === 'empty' ? `<button type="button" class="mid" data-void="${esc(t.id)}">Discard</button>` : ''}</span></div>`;
 const doneCard = t => `<button class="tcard ${t.status !== 'open' ? 'done' : t.openRounds ? 'warn' : ''}" data-tab="${esc(t.id)}">
   <span class="row"><span class="t">${esc(t.label)} · ${esc(t.table)}</span><span class="amt">${money(t.bill.balancePesewas || t.bill.totalPesewas)}</span></span>
-  <span class="row"><span class="sub">${t.customerName ? `${esc(t.customerName)} · ` : ''}${t.status === 'owed' ? `Owed by ${esc(t.customerName || 'the customer')}` : t.status !== 'open' ? 'Closed' : t.openRounds ? `${t.openRounds} order${t.openRounds > 1 ? 's' : ''} to collect` : 'Add drinks or close'}</span>${st(t.payStatus, t.payLabel)}</span></button>`;
+  <span class="row"><span class="sub">${t.customerName ? `${esc(t.customerName)} · ` : ''}${t.status === 'owed' ? `Owed by ${esc(t.customerName || 'the customer')}` : t.status !== 'open' ? 'Closed' : t.openRounds ? `${t.openRounds} order${t.openRounds > 1 ? 's' : ''} at the bar` : 'Add drinks or close'}</span>${st(t.payStatus, t.payLabel)}</span></button>`;
 
 // ── One tab: Add drinks or Close tab, the orders to collect, the bill ──
 async function tabView(id) {
@@ -105,7 +105,7 @@ async function tabView(id) {
       ${t.booking && (t.booking.bottles?.length || t.booking.drinkRequest) ? `<div class="say" style="margin-top:4px"><b>Pre-ordered</b>${t.booking.bottles?.length ? `<ul style="margin:4px 0 0;padding-left:18px">${t.booking.bottles.map(b => `<li><b>${b.quantity}×</b> ${esc(b.name)}</li>`).join('')}</ul>` : ''}${t.booking.drinkRequest ? `<p style="margin:4px 0 0;font-size:14px">${esc(t.booking.drinkRequest)}</p>` : ''}${t.booking.bottles?.length && open ? `<div class="btn-row" style="margin-top:8px"><button class="mid" id="sendBookingDrinks">Send pre-ordered drinks to bar</button></div><div id="bdMsg"></div>` : ''}</div>` : ''}
       ${t.customerName || t.customerPhoneHint ? `<p class="lead">${esc(t.customerName)}${t.customerPhoneHint ? ` · ${esc(t.customerPhoneHint)}` : ''}</p>` : ''}
       <div id="msg"></div>
-      ${open && t.quick ? '<div class="say warn"><b>Quick sale</b>Collect the drinks at the bar, then tap “I got them”. It closes by itself.</div>' : ''}
+      ${open && t.quick ? '<div class="say warn"><b>Quick sale</b>Collect the drinks at the bar. It closes by itself when the bar hands them over.</div>' : ''}
       ${open && !t.quick ? `<div class="pay-now"><b>${money(b.balancePesewas)} ${b.paidPesewas && !b.balancePesewas ? 'paid' : 'so far'}</b>
         <div class="btn-row"><button class="big ghost" id="add">Add drinks</button><button class="big" id="close">Close tab</button>${b.status === 'empty' && !t.openRounds ? '<button class="big ghost" id="voidTab">Discard tab</button>' : ''}</div>
         ${b.balancePesewas && canCash ? `<button class="big ghost" id="cash">${momoDirectOff() ? 'Customer paid cash' : 'Customer paid (cash or MoMo)'}</button>` : ''}
@@ -195,17 +195,19 @@ function closeSheet(t) {
     <div class="sfield"><label for="csPhone">Customer’s phone (gets the ${paid ? 'receipt' : 'invoice'})</label><input id="csPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="${esc(t.customerPhoneHint || '024 123 4567')}">${t.customerPhoneHint ? `<span class="hint">Empty: it goes to ${esc(t.customerPhoneHint)}.</span>` : '<span class="hint">Optional for cash. Needed for MoMo, or if they owe.</span>'}</div>
     <div id="csMsg"></div>
     ${paid ? '<button class="big" id="csDone">Close the tab</button>' : `<p class="lead" style="margin:0">How is the customer paying?</p>
-    <div class="btn-row"><button class="big" id="csCash" ${canCash ? '' : 'disabled'}>Cash</button>${paystackOk(b.balancePesewas, b.totalPesewas) ? '<button class="big" id="csMomo">MoMo prompt</button>' : ''}</div>
+    <div class="btn-row"><button class="big okc" id="csCash" ${canCash ? '' : 'disabled'}>Cash ${money(b.balancePesewas)}</button>${canCash && !momoDirectOff() ? `<button class="big" id="csMomoTop">MoMo ${money(b.balancePesewas + outsideExtra('momo', b.totalPesewas))}</button>` : paystackOk(b.balancePesewas, b.totalPesewas) ? '<button class="big" id="csMomo">MoMo prompt</button>' : ''}</div>
+    <details class="fold" id="csOther"><summary>Other ways: MoMo prompt, bank, POS, customer owes</summary><div style="display:grid;gap:12px;margin-top:12px">
+    ${canCash && !momoDirectOff() && paystackOk(b.balancePesewas, b.totalPesewas) ? '<button class="big ghost" id="csMomo">MoMo prompt on their phone</button>' : ''}
     ${paystackOk(b.balancePesewas, b.totalPesewas) ? '' : `<p class="muted" style="margin:0">Bills above ${money(paystackLimit())} can’t be paid by a MoMo prompt.</p>`}
-    ${walletOk(b.balancePesewas, b.totalPesewas) ? `<button class="big" id="csWallet">MoMo to the wallet</button><span class="hint" style="margin-top:-8px">The customer sends MoMo to the club’s wallet; a manager confirms it arrived.</span>` : ''}
-    ${canCash && !momoDirectOff() ? `<button class="big ghost" id="csClub">Paid another way (MoMo, bank, POS)</button>
-    <div id="csClubBox" hidden style="display:grid;gap:12px">
+    ${walletOk(b.balancePesewas, b.totalPesewas) ? `<button class="big ghost" id="csWallet">MoMo to the wallet</button><span class="hint" style="margin-top:-8px">The customer sends MoMo to the club’s wallet; a manager confirms it arrived.</span>` : ''}
+    ${canCash && !momoDirectOff() ? '<button class="big ghost" id="csClub">Bank transfer or POS</button>' : ''}
+    <button class="big ghost" id="csOwe">They can’t pay now: customer owes</button></div></details>
+    ${canCash && !momoDirectOff() ? `<div id="csClubBox" hidden style="display:grid;gap:12px">
       <div class="seg" role="radiogroup" aria-label="How they paid"><button type="button" class="mid on" data-om="momo" role="radio" aria-checked="true">MoMo</button><button type="button" class="mid" data-om="bank" role="radio" aria-checked="false">Bank</button><button type="button" class="mid" data-om="pos" role="radio" aria-checked="false">POS</button></div>
       <div id="csPaste"></div>
       <div class="sfield"><label for="csRef" id="csRefL">MoMo transaction ID</label><input id="csRef" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="From the MoMo text"><span class="hint">Only record money you can see arrived (on the club’s MoMo phone, the bank app or the POS slip). Finance checks every reference.</span></div>
       <div class="say" id="csExtra" hidden></div>
       <button class="big okc" id="csClubGo">Got ${money(b.balancePesewas)} · close</button></div>` : ''}
-    <button class="big ghost" id="csOwe">They can’t pay now: customer owes</button>
     <div id="csOweBox" hidden style="display:grid;gap:12px">
       <div class="sfield"><label for="csName">Customer’s name</label><input id="csName" maxlength="60" autocomplete="off" value="${esc(t.customerName || '')}"></div>
       <div class="sfield"><label for="csNote">When will they pay? (optional)</label><input id="csNote" maxlength="200" autocomplete="off" placeholder="e.g. tomorrow by MoMo"></div>
@@ -228,11 +230,14 @@ function closeSheet(t) {
       say($('#csMsg', box), e.status === 0 ? 'No connection. Nothing was recorded: try again.' : e.message, 'bad');
     }
   };
-  $('#csClub', box) && ($('#csClub', box).onclick = () => {
-    $('#csClubBox', box).hidden = false; $('#csClub', box).hidden = true;
-    $('#csPaste', box).append(pasteMomoButton(m => { if (m.ref) $('#csRef', box).value = m.ref; }));
-    syncOther(); $('#csRef', box).focus();
-  });
+  // MoMo (top) and "Bank transfer or POS" (under Other ways) open the same box: the reference, then Got · close.
+  const openOther = m => {
+    other = m;
+    if ($('#csClubBox', box).hidden) { $('#csClubBox', box).hidden = false; $('#csPaste', box).append(pasteMomoButton(x => { if (x.ref) $('#csRef', box).value = x.ref; })); }
+    $('#csOther', box).open = false; syncOther(); $('#csRef', box).focus();
+  };
+  $('#csClub', box) && ($('#csClub', box).onclick = () => openOther('bank'));
+  $('#csMomoTop', box) && ($('#csMomoTop', box).onclick = () => openOther('momo'));
   // Paid another way: MoMo to the club, bank transfer or POS card, with its reference. Above the
   // Paystack limit, MoMo and bank carry the flat charge on top (owed to EvolveIT).
   let other = 'momo';
@@ -292,12 +297,10 @@ function closeSheet(t) {
     }
   }
   $('#csDone', box) && ($('#csDone', box).onclick = e => go('cash', e.currentTarget));
-  $('#csCash', box) && ($('#csCash', box).onclick = () => {
-    const btn = $('#csCash', box); btn.textContent = `Got ${money(b.balancePesewas)} cash · close`; btn.classList.add('okc');
-    btn.onclick = e => go('cash', e.currentTarget); $('#csMomo', box).hidden = true;
-  });
+  // One tap: the button already says the amount (simplification, Dec 2026).
+  $('#csCash', box) && ($('#csCash', box).onclick = e => go('cash', e.currentTarget));
   $('#csMomo', box) && ($('#csMomo', box).onclick = e => go('momo', e.currentTarget));
-  $('#csOwe', box) && ($('#csOwe', box).onclick = () => { $('#csOweBox', box).hidden = false; $('#csOwe', box).hidden = true; $('#csName', box).focus(); });
+  $('#csOwe', box) && ($('#csOwe', box).onclick = () => { $('#csOweBox', box).hidden = false; $('#csOther', box).open = false; $('#csName', box).focus(); });
   $('#csOweGo', box) && ($('#csOweGo', box).onclick = e => go('debt', e.currentTarget));
   function done(text) {
     $('#csBody', box).innerHTML = `<div class="result ok" role="alert"><h1 class="display">Tab closed</h1><p style="margin:0">${esc(text)}</p></div><button class="big" id="csBack">Back to my tables</button>`;
@@ -522,7 +525,7 @@ async function quickSale(stationId) {
     onSend: async (lines, total) => {
       paySheet(total, async pay => {
         const r = await sapi('/api/ops/quick-sale', { method: 'POST', body: { lines, stationId, ...pay } });
-        sessionStorage.setItem('waiter-flash', `${pay.method === 'momo' ? 'MoMo' : 'Cash'} ${money(total)} recorded.${tipSaid(r)} Collect the drinks at the bar, then tap “I got them”.`);
+        sessionStorage.setItem('waiter-flash', `${pay.method === 'momo' ? 'MoMo' : 'Cash'} ${money(total)} recorded.${tipSaid(r)} Collect the drinks at the bar: it closes when the bar hands them over.`);
         returnTo('tabs');
       }, { title: 'Quick sale', sapi, tipFor: user.uid, alt: [{
         label: paystackOk(total) ? 'Paystack (customer pays on their phone)' : `MoMo to the wallet (above ${money(paystackLimit())})`,

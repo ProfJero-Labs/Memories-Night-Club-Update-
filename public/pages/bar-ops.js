@@ -95,15 +95,16 @@ function waiterSheet(uid) {
     <button class="big ghost" data-close>Close</button>`, { label: w.name, full: true });
 }
 
-// ── Waiter orders: a ticket each, with one big next step (Start → Ready → Hand over) ──
+// ── Waiter orders: a ticket each, with ONE big tap: "Handed to Efua" (simplification, Dec 2026).
+// Start and Ready stay as small optional buttons for a bar that wants to show progress; nothing
+// needs them. The waiter's tab updates itself when the bar taps (no "I got them" needed to close).
 const first = r => esc(r.waiterName.split(' ')[0]);
 function ticketActs(r) {
   const hand = `data-a="hand" data-r="${esc(r.id)}"`;
   // Paid quick sales can't be cancelled by the bar (only a manager): no "Can't make it" for them.
   const cant = r.quick && !['superAdmin', 'manager'].includes(user.role) ? '' : `<button type="button" data-a="cant_make" data-r="${esc(r.id)}">Can’t make it</button>`;
-  if (r.status === 'ready') return `<button class="big step" ${hand}>Hand to ${first(r)}</button>${cant ? `<div class="more">${cant}</div>` : ''}`;
-  const step = r.status === 'waiting' ? `<button class="mid step" data-a="preparing" data-r="${esc(r.id)}">Start</button>` : `<button class="mid okc step" data-a="ready" data-r="${esc(r.id)}">Ready</button>`;
-  return `${step}<div class="more"><button type="button" ${hand}>Hand to ${first(r)} now</button>${cant}</div>`;
+  const step = r.status === 'waiting' ? `<button type="button" data-a="preparing" data-r="${esc(r.id)}">Start</button>` : r.status === 'preparing' ? `<button type="button" data-a="ready" data-r="${esc(r.id)}">Ready</button>` : '';
+  return `<button class="big step" ${hand}>Handed to ${first(r)}</button>${step || cant ? `<div class="more">${step}${cant}</div>` : ''}`;
 }
 async function rounds() {
   const d = await sapi(`/api/ops/bar/rounds?stationId=${encodeURIComponent(station)}`);

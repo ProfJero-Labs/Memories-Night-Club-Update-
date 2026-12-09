@@ -103,12 +103,13 @@ const tabView = (t, rounds, { full = true } = {}) => {
     waiterUid: t.waiterUid, waiterName: t.waiterName, stationId: t.stationId, stationName: t.stationName, status: t.status, payStatus: bill.status, payLabel: PAY_LABEL[bill.status],
     booking: t.booking ? { code: t.booking.code, packageName: t.booking.packageName, minSpendPesewas: t.booking.minSpendPesewas, prepaidPesewas: t.booking.prepaidPesewas, how: t.booking.how, bottles: t.booking.bottles || [], drinkRequest: t.booking.drinkRequest || '' } : null,
     bill, payments: (t.payments || []).map(p => ({ method: p.method, label: p.viaWallet ? METHOD_LABEL.wallet : METHOD_LABEL[p.method] || p.method, amountPesewas: p.amountPesewas, at: p.at, byName: p.byName || '', momoRef: p.momoRef || p.reference || '', markedPaid: !!p.markedPaid })),
-    openRounds: rounds.filter(r => !['delivered', 'cancelled'].includes(r.status)).length, walletWait: t.walletWait || '',
+    // Orders still at the bar: once the bar hands them over they're with the waiter (no "I got them" needed).
+    openRounds: rounds.filter(r => ['waiting', 'preparing', 'ready', 'taken'].includes(r.status)).length, walletWait: t.walletWait || '',
     ...(full ? { rounds: rounds.sort((a, b) => String(a.createdAt).localeCompare(String(b.createdAt))).map(roundView), billUrl: null } : {}),
     createdAt: t.createdAt,
   };
 };
-export const ROUND_LABEL = { waiting: 'Sent to bar', preparing: 'Bar is making it', ready: 'Ready at the bar', taken: 'You took it: the bar must confirm', handed: 'Bar gave it to you: tap “I got them”', received: 'With you', delivered: 'Delivered', cancelled: 'Cancelled' };
+export const ROUND_LABEL = { waiting: 'Sent to bar', preparing: 'Bar is making it', ready: 'Ready at the bar', taken: 'You took it: the bar must confirm', handed: 'With you (handed by the bar)', received: 'With you', delivered: 'Delivered', cancelled: 'Cancelled' };
 const roundView = r => ({ id: r.id, payFirst: !!r.payFirst, tabId: r.tabId, tabNumber: r.tabNumber, table: r.table || '', quick: !!r.quick, status: r.status, statusLabel: ROUND_LABEL[r.status], waiterUid: r.waiterUid, waiterName: r.waiterName, stationId: r.stationId,
   lines: r.lines.map(l => ({ lineId: l.lineId, productId: l.productId, name: l.name, qty: l.qty, unitPesewas: l.unitPesewas, returnedQty: l.returnedQty || 0, brokenQty: l.brokenQty || 0, compQty: l.compQty || 0, returnPending: l.returnPending || 0 })),
   note: r.note || '', createdAt: r.createdAt, handedAt: r.handedAt || '', handedByName: r.handedByName || '', takenAt: r.takenAt || '', takenByName: r.takenByName || '', takenConfirmed: !!r.takenConfirmedAt, cancelReason: r.cancelReason || '' });
@@ -285,7 +286,8 @@ async function closeQuickIfDone(env, tabId, user) {
   const t = await getDoc(env, 'tabs', tabId);
   if (!t || !t.fields.quick || t.fields.status !== 'open') return;
   const rounds = await roundsOf(env, tabId), bill = billOf(t.fields, rounds);
-  if (bill.balancePesewas > 0 || rounds.some(r => !['delivered', 'cancelled'].includes(r.status))) return;
+  // Handed over by the bar counts as with the waiter (simplification, Dec 2026: no "I got them" needed).
+  if (bill.balancePesewas > 0 || rounds.some(r => !['handed', 'received', 'delivered', 'cancelled'].includes(r.status))) return;
   await setDoc(env, 'tabs', tabId, { ...t.fields, status: 'closed', closedAt: now(), closedByName: user.name || '' });
 }
 async function stepRound(env, b, user, rid, action) {
@@ -437,7 +439,7 @@ export async function barRound(env, b, user) {
   });
   if (!res.error && moves) await addMoves(env, moves, user);
   // The last drinks of a tab that's already paid: it closes now.
-  if (!res.error && res.tabId && ['handed', 'received'].includes(res.status)) await closeIfPaid(env, res.tabId).catch(() => false);
+  if (!res.error && res.tabId && ['handed', 'received'].includes(res.status)) { await closeIfPaid(env, res.tabId).catch(() => false); await closeQuickIfDone(env, res.tabId, user).catch(() => false); }
   delete res.tabId;
   return res;
 }

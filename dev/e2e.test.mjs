@@ -862,7 +862,7 @@ test('waiter: new tab → the bar → “I got them”; straight back to My tabl
   await w.locator('[data-act="delivered"]').waitFor({ timeout: 10000 }); await w.click('[data-act="delivered"]');
   await w.locator('.lines-list').getByText('1 × Club beer').waitFor({ timeout: 10000 });
   // Close tab → MoMo: a prompt on their phone and the invoice by text; it closes itself once paid.
-  await w.click('#close'); await w.click('#csMomo');
+  await w.click('#close'); await w.click('#csOther summary'); await w.click('#csMomo');
   await w.getByText(/approve on your phone/i).waitFor();
   const inv = store.sms.filter(x => x.to === '0245552121').at(-1).message;
   assert.match(inv, /MEMORIES INVOICE/); assert.match(inv, /1 x Club beer/); assert.match(inv, /bill\.html/);
@@ -911,16 +911,14 @@ test('stock, money and quick sales: finance buys drinks (in stock at once), the 
   await bar.locator('#msgTop').getByText(/Cash GHS 25 recorded/).waitFor();
   assert.ok(docs('tabs').some(t => t.soldAtBar && t.status === 'closed' && t.payments[0].method === 'cash'));
   await bar.click('[data-k="shift"]'); await bar.locator('#vShift').getByRole('heading', { name: 'Hand all my cash to the Manager' }).waitFor();
-  // A waiter's quick sale, by MoMo: the bar hands it over, the waiter taps "I got them", it closes.
+  // A waiter's quick sale, by MoMo: the bar hands it over and it closes by itself.
   const w = await phone(360); await signInAs(w, 'waiter2@dev'); await w.waitForURL(/waiter\.html/);
   await w.click('#quick'); await w.waitForURL(/#quick/); await w.click('[data-p="dev-m-shot"]'); await w.click('#send');
   await w.click('[data-pm="momo"]'); await w.fill('#psRef', '8812345678'); await w.click('#psGo');
   await w.waitForURL(/#tabs/); await w.locator('#msg').getByText(/MoMo GHS 30 recorded/).waitFor();
   await bar.click('[data-k="orders"]');
   await bar.locator('#rounds .ord').filter({ hasText: 'Quick sale' }).locator('[data-a="hand"]').click();
-  await w.locator('.tcard').filter({ hasText: 'Quick sale' }).first().click();
-  await w.locator('[data-act="delivered"]').waitFor({ timeout: 10000 }); await w.click('[data-act="delivered"]');
-  await w.locator('.say').getByText('Closed').waitFor({ timeout: 10000 });
+  await until(() => !docs('tabs').some(t => t.quick && !t.soldAtBar && t.status === 'open'), 'the quick sale closes once the bar hands it over');
   // Finance adds a bill due this month; the director sees what's still to pay.
   await fin.goto(`${base}/finance.html#budget`); await fin.click('#bAdd');
   await fin.fill('#blP', 'Staff salaries'); await fin.selectOption('#blC', 'staff'); await fin.fill('#blA', '8000'); await fin.click('#blGo');
@@ -1058,12 +1056,10 @@ test('tips: a waiter’s MoMo quick sale carries a tip for the DJ; the bar recor
   await bar.waitForSelector('.sheet #tipTo option[value]:not([value=""])', { state: 'attached' });
   await bar.fill('.sheet #tipAmt', '15'); await bar.click('#tsGo');
   await bar.locator('#msgTop').getByText(/Tip GHS 15 recorded/).waitFor();
-  // The waiter's quick sale is finished as usual: the bar hands it over, the waiter got them.
+  // The waiter's quick sale is finished as usual: the bar hands it over and it closes by itself.
   await bar.click('[data-k="orders"]');
   await bar.locator('#rounds .ord').filter({ hasText: 'Quick sale' }).locator('[data-a="hand"]').click();
-  await w.locator('.tcard').filter({ hasText: 'Quick sale' }).first().click();
-  await w.locator('[data-act="delivered"]').waitFor({ timeout: 10000 }); await w.click('[data-act="delivered"]');
-  await w.locator('.say').getByText('Closed').waitFor({ timeout: 10000 });
+  await until(() => !docs('tabs').some(t => t.quick && !t.soldAtBar && t.status === 'open'), 'the quick sale closes once the bar hands it over');
   // A QR guest adds a tip: the pay button shows drinks + tip.
   const g = await phone(360); await g.goto(`${base}/counter.html?s=0123456789abcdef0123456789abcdef`); await g.waitForSelector('#find');
   await g.locator('[data-p]').first().click(); await g.click('#dockBtn');

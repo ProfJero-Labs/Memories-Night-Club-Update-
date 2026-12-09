@@ -154,15 +154,13 @@ test('bar quick sale: cash or MoMo over the counter, out of stock at once, close
   assert.equal((await ctx.call('POST', '/api/ops/quick-sale', { who: ctx.FO, body: { fromBar: true, lines: [{ productId: 'beer', qty: 1 }], method: 'cash' } })).status, 403);
 });
 
-test('waiter quick sale: paid first, the bar makes it, the waiter confirms with one tap and it closes itself', async () => {
+test('waiter quick sale: paid first, the bar makes it and it closes itself once the bar hands it over', async () => {
   const ctx = setup();
   await addStock(ctx, 10);
   const s = ok(await ctx.call('POST', '/api/ops/quick-sale', { who: ctx.W1, body: { lines: [{ productId: 'beer', qty: 2 }], method: 'cash' } }), 'waiter sale');
   assert.equal(await left(ctx), 8, 'held while at the bar');
   ok(await ctx.call('POST', '/api/ops/bar/round', { who: ctx.B1, body: { roundId: s.roundId, action: 'hand' } }), 'bar hands over');
-  assert.equal(ctx.store.get('tabs', s.id).fields.status, 'open', 'not closed until the waiter confirms');
-  ok(await ctx.call('POST', '/api/ops/tabs/round-action', { who: ctx.W1, body: { roundId: s.roundId, action: 'delivered' } }), 'I got them');
-  assert.equal(ctx.store.get('tabs', s.id).fields.status, 'closed');
+  assert.equal(ctx.store.get('tabs', s.id).fields.status, 'closed', 'paid and handed over: done, no second tap');
   // A drink the customer didn't take can still go back to the bar after that.
   const line = ctx.store.get('rounds', s.roundId).fields.lines[0];
   ok(await ctx.call('POST', '/api/ops/tabs/round-action', { who: ctx.W1, body: { roundId: s.roundId, action: 'return', lineId: line.lineId, qty: 1 } }), 'send one back');
