@@ -253,3 +253,10 @@ button.hero:active { transform: scale(.99); }
 .twi { display: block; font: 600 12px/1.1 var(--sans); letter-spacing: .02em; text-transform: none; opacity: .85; margin-top: 2px; }
 .twi-on .big, .twi-on .mid { flex-direction: column; gap: 0; }
 .undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .undo-bar .mid { flex: none; min-width: 110px; }
+.job-grid { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; }
+.job-tile { display: grid; justify-items: center; gap: 4px; min-height: 84px; padding: 10px 4px; border: 2px solid var(--line-2); background: var(--ink-2); color: var(--paper); font: 700 14px var(--sans); cursor: pointer; border-radius: 10px; }
+.job-tile .job-ico { font-size: 30px; line-height: 1; }
+.job-tile[aria-checked="true"] { border-color: #2fae7f; background: #12352a; }
+.job-kinds { display: grid; gap: 8px; } .job-kinds .kind { text-align: left; justify-content: flex-start; }
+.job-kinds .kind[aria-checked="true"] { background: #1f7a5c; color: #fff; border-color: #1f7a5c; }
+.sfield .lbl { font-weight: 700; font-size: 15px; }

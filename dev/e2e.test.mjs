@@ -823,10 +823,18 @@ test('promos: the control room starts an automatic promo and a code promo; guest
 test('staff sign-in: the Human manager adds a waitress; her PIN is texted and shown to them; she signs in with it straight away, stays signed in the next day, can change it; forgot PIN texts a new one', async () => {
   const mgr = await phone(390);
   await signInAs(mgr, 'hr@dev'); await mgr.waitForURL(/hr\.html/);
-  await mgr.click('.bnav [data-k="staff"]'); await mgr.click('#addBtn'); await mgr.waitForSelector('#aRole');
+  await mgr.click('.bnav [data-k="staff"]'); await mgr.click('#addBtn'); await mgr.waitForSelector('#aRole', { state: 'attached' });
   assert.equal(await mgr.$eval('#aRole', e => e.value), '', 'no job is pre-selected');
-  assert.ok(!(await mgr.$$eval('#aRole option', os => os.map(o => o.value))).some(v => ['superAdmin', 'director', 'finance', 'hrManager'].includes(v)), 'the Human manager does not add directors, finance or admins (but can add managers and event managers)');
-  await mgr.fill('#aName', 'Abena Waitress'); await mgr.fill('#aPhone', '024 777 1001'); await mgr.selectOption('#aRole', 'waitStaff'); await mgr.click('#aBtn');
+  // Jobs are pictures; the Human manager sees no Owner or Finance tile, and Manager offers only the kinds HR may give.
+  const tiles = await mgr.$$eval('[data-job]', bs => bs.map(b => b.dataset.job));
+  assert.ok(!tiles.includes('owner') && !tiles.includes('finance'), 'the Human manager does not add directors, finance or admins');
+  await mgr.click('[data-job="floor"]');
+  const kinds = await mgr.$$eval('[data-kind]', bs => bs.map(b => b.dataset.kind));
+  assert.ok(kinds.includes('manager') && kinds.includes('eventManager') && !kinds.includes('hrManager'), 'but can add managers and event managers');
+  await mgr.fill('#aName', 'Abena Waitress'); await mgr.fill('#aPhone', '024 777 1001'); await mgr.click('[data-job="waiter"]');
+  // A second job: she also works the door.
+  await mgr.click('#aJob details summary'); await mgr.click('[data-extra="doorStaff"]');
+  await mgr.click('#aBtn');
   await mgr.locator('.pincards').getByText(/Texted to 024\*\*\*1001/).waitFor();
   const sms = store.sms.filter(x => x.to === '0247771001').at(-1).message;
   assert.match(sms, /Waiter \/ waitress/); const pin = /PIN: (\d{4})/.exec(sms)[1];
@@ -849,6 +857,9 @@ test('staff sign-in: the Human manager adds a waitress; her PIN is texted and sh
   await w.evaluate(() => localStorage.setItem('mem-staff-signed-in', String(Date.now() - 30 * 3600e3)));
   await w.reload(); await w.waitForSelector('#newTab');
   assert.match(w.url(), /waiter\.html/);
+  // Her second job: the door opens for her too, and each screen links to the other.
+  await w.click('#acctBtn'); await w.click('[data-job-link="doorStaff"]'); await w.waitForURL(/checkin\.html/); await w.waitForSelector('#ev');
+  await w.click('#acctBtn'); await w.locator('#acctMenu a', { hasText: 'My work screen' }).click(); await w.waitForURL(/waiter\.html/); await w.waitForSelector('#newTab');
 
   // Changing it is optional and simple.
   await w.click('#acctBtn'); await w.click('#changePin');

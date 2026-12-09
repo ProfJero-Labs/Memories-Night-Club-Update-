@@ -19,7 +19,7 @@ import { hashPin, newSalt } from './lib/pin.js';
 import { ownAuth, signSession } from './lib/session.js';
 import { getDoc, setDoc, queryWhere, listDocs, signServiceJwt, googleAccessToken } from './lib/firestore.js';
 import { now, id, clean, normalizePhone, maskPhone, firstName } from './lib/util.js';
-import { requireRole, STAFF_ROLES, STAFF_ADMIN, HR_ROLES, canAssign, pinLength, uidOf, forgetStaffRecord } from './lib/auth.js';
+import { requireRole, STAFF_ROLES, STAFF_ADMIN, HR_ROLES, canAssign, pinLength, uidOf, forgetStaffRecord, extraJobs } from './lib/auth.js';
 import { sendSms, siteUrl } from './lib/notify.js';
 import { securitySignal } from './lib/monitor.js';
 import { ensureStaffMember, suspendStaffMember } from './members.js';
@@ -140,7 +140,8 @@ export async function changeMyPin(env, user, { current, pin }) {
 export async function whoAmI(env, user) {
   const rec = await getDoc(env, 'users', uidOf(user));
   const f = rec?.fields || {}, role = user.role;
-  return { uid: uidOf(user), name: f.name || user.name || '', phoneHint: f.phone ? maskPhone(f.phone) : '', role, roleName: ROLE_NAMES[role] || role, pinLength: pinLength(role), hasPin: !!f.pinHash, pinStarter: f.pinStarter === true, canCollectCash: f.canCollectCash === true || ['cashier', 'manager', 'director', 'superAdmin', 'waitStaff', 'barStaff', 'eventManager'].includes(role), team: teamOf(role) };
+  const roles = user.roles || [role];
+  return { uid: uidOf(user), name: f.name || user.name || '', phoneHint: f.phone ? maskPhone(f.phone) : '', role, roleName: ROLE_NAMES[role] || role, roles, roleNames: roles.map(r => ROLE_NAMES[r] || r), pinLength: pinLength(role), hasPin: !!f.pinHash, pinStarter: f.pinStarter === true, canCollectCash: f.canCollectCash === true || ['cashier', 'manager', 'director', 'superAdmin', 'waitStaff', 'barStaff', 'eventManager'].includes(role), team: teamOf(role) };
 }
 
 // ── Managers look after staff ──
@@ -149,7 +150,8 @@ export async function whoAmI(env, user) {
 const nick = v => clean(v, 30).replace(/[<>"]/g, '');
 const staffView = d => {
   const f = d.fields, role = roleOfRecord(f);
-  return { uid: d.id, name: f.name || '', nickname: f.nickname || '', phone: f.phone || '', email: f.email || '', role, roleName: ROLE_NAMES[role] || role, removed: f.removed === true, hasPin: !!f.pinHash, pinStarter: f.pinStarter === true, locked: f.pinLocked === true || (f.lockedUntil && new Date(f.lockedUntil).getTime() > Date.now()), lastSignInAt: f.lastSignInAt || '', canCollectCash: f.canCollectCash === true, ...(role === 'director' ? { sharePct: Number(f.sharePct || 0) } : {}) };
+  const extra = extraJobs(f.extraRoles, role);
+  return { uid: d.id, name: f.name || '', nickname: f.nickname || '', phone: f.phone || '', email: f.email || '', role, roleName: ROLE_NAMES[role] || role, extraRoles: extra, extraNames: extra.map(r => ROLE_NAMES[r] || r), removed: f.removed === true, hasPin: !!f.pinHash, pinStarter: f.pinStarter === true, locked: f.pinLocked === true || (f.lockedUntil && new Date(f.lockedUntil).getTime() > Date.now()), lastSignInAt: f.lastSignInAt || '', canCollectCash: f.canCollectCash === true, ...(role === 'director' ? { sharePct: Number(f.sharePct || 0) } : {}) };
 };
 export async function listStaffPeople(env, user) {
   if (!requireRole(user, STAFF_ADMIN)) return FORBIDDEN;
@@ -185,10 +187,12 @@ export async function addStaffPerson(env, b, user) {
   if (!phone) return { error: 'Add their phone number, e.g. 024 123 4567. They sign in with it.' };
   if (!STAFF_ROLES.includes(role)) return { error: 'Pick their job.' };
   if (!canAssign(user.role, role)) return { error: `Your role can’t add a ${ROLE_NAMES[role]}. Ask a director or the system admin.`, status: 403 };
+  const extraRoles = extraJobs(b?.extraRoles, role), noExtra = extraRoles.find(r => !canAssign(user.role, r));
+  if (noExtra) return { error: `Your role can’t give the ${ROLE_NAMES[noExtra]} job too.`, status: 403 };
   const clash = await staffByPhone(env, phone);
   if (clash) return { error: `${clash.fields.name || clash.fields.email || 'Someone'} already uses that phone number.` };
   const uid = `st${id().slice(0, 24)}`;
-  const fields = { name, nickname: nick(b.nickname), phone, email: clean(b.email, 120).toLowerCase(), role, admin: role === 'superAdmin', removed: false, canCollectCash: b.canCollectCash === true, addedBy: uidOf(user), createdAt: now(), updatedAt: now() };
+  const fields = { name, nickname: nick(b.nickname), phone, email: clean(b.email, 120).toLowerCase(), role, extraRoles, admin: role === 'superAdmin', removed: false, canCollectCash: b.canCollectCash === true, addedBy: uidOf(user), createdAt: now(), updatedAt: now() };
   await setDoc(env, 'users', uid, fields);
   await ensureStaffMember(env, { uid, name, phone, role }, user);
   await audit(env, user, 'STAFF_ADDED', { targetUid: uid, role, name });
@@ -204,6 +208,12 @@ export async function updateStaffPerson(env, b, user) {
   const role = b.role ? String(b.role) : oldRole;
   if (!STAFF_ROLES.includes(role) || !canAssign(user.role, role)) return { error: `Your role can’t make someone a ${ROLE_NAMES[role] || role}.`, status: 403 };
   if (rec.id === uidOf(user) && role !== oldRole) return { error: 'Ask another manager to change your own job.' };
+  const oldExtra = extraJobs(f.extraRoles, oldRole);
+  const extraRoles = b.extraRoles === undefined ? extraJobs(oldExtra, role) : extraJobs(b.extraRoles, role);
+  const changedExtra = extraRoles.filter(r => !oldExtra.includes(r)).concat(oldExtra.filter(r => !extraRoles.includes(r)));
+  const noExtra = changedExtra.find(r => !canAssign(user.role, r));
+  if (noExtra) return { error: `Your role can’t give or take away the ${ROLE_NAMES[noExtra]} job.`, status: 403 };
+  if (rec.id === uidOf(user) && changedExtra.length) return { error: 'Ask another manager to change your own jobs.' };
   const name = b.name !== undefined ? clean(b.name, 80) : f.name;
   const nickname = b.nickname !== undefined ? nick(b.nickname) : f.nickname || '';
   const phone = b.phone !== undefined ? normalizePhone(b.phone) : f.phone;
@@ -222,10 +232,10 @@ export async function updateStaffPerson(env, b, user) {
     if (others + pct > 100) return { error: `The other directors already hold ${others}%. Shares can’t add up to more than 100%.` };
     sharePct = pct;
   }
-  await setDoc(env, 'users', rec.id, { ...f, name, nickname, phone, role, admin: role === 'superAdmin', canCollectCash: b.canCollectCash === undefined ? f.canCollectCash === true : b.canCollectCash === true, ...(sharePct != null ? { sharePct } : {}), updatedAt: now() });
+  await setDoc(env, 'users', rec.id, { ...f, name, nickname, phone, role, extraRoles, admin: role === 'superAdmin', canCollectCash: b.canCollectCash === undefined ? f.canCollectCash === true : b.canCollectCash === true, ...(sharePct != null ? { sharePct } : {}), updatedAt: now() });
   forgetStaffRecord(env, rec.id);
   if (role !== oldRole) { await revokeSessions(env, rec.id); await ensureStaffMember(env, { uid: rec.id, name, phone, role }, user); }
-  await audit(env, user, 'STAFF_UPDATED', { targetUid: rec.id, from: oldRole, role, name });
+  await audit(env, user, 'STAFF_UPDATED', { targetUid: rec.id, from: oldRole, role, name, ...(changedExtra.length ? { extraFrom: oldExtra, extraRoles } : {}) });
   return { uid: rec.id, role };
 }
 

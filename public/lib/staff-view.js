@@ -5,6 +5,7 @@
 import { esc, $, $$ } from '../app.js';
 import { sapi, when } from '../staff.js';
 import { sheet, say, busy } from './ops-ui.js';
+import { jobPicker } from './job-picker.js';
 
 // Jobs in the order people think of them (the boss first, outside organisers last).
 const ORDER = ['superAdmin', 'director', 'manager', 'hrManager', 'finance', 'eventManager', 'media', 'doorStaff', 'security', 'barManager', 'barStaff', 'waitStaff', 'cashier', 'dj', 'mc', 'organiser'];
@@ -36,7 +37,6 @@ export async function staffView(el, user, notice = {}) {
   const { staff: list, roles } = await sapi('/api/admin/people');
   const onlyOrganisers = user.role === 'eventManager';
   const noun = onlyOrganisers ? 'organiser' : 'staff';
-  const roleOpts = sel => `<option value="" ${sel ? '' : 'selected'} disabled>Pick their job</option>${roles.map(r => `<option value="${esc(r.id)}" ${r.id === sel ? 'selected' : ''}>${esc(r.name)}</option>`).join('')}`;
   const may = s => roles.some(x => x.id === s.role) && s.uid !== user.uid;
   const seen = s => (s.lastSignInAt ? `signed in ${day(s.lastSignInAt)}` : s.hasPin ? 'not signed in yet' : 'no PIN yet');
   const noPin = list.filter(s => !s.hasPin && may(s));
@@ -78,23 +78,24 @@ export async function staffView(el, user, notice = {}) {
       <div class="sfield"><label for="aName">Full name (official)</label><input id="aName" maxlength="80" autocomplete="off" autocapitalize="words"></div>
       <div class="sfield"><label for="aNick">Nickname (optional)</label><input id="aNick" maxlength="30" autocomplete="off" placeholder="e.g. Shatta, Mama Esi"><span class="hint">The name customers know them by. It shows on tips, bills and receipts; pay and reports use the full name.</span></div>
       <div class="sfield"><label for="aPhone">Phone number (they sign in with it)</label><input id="aPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="024 123 4567"></div>
-      <div class="sfield"><label for="aRole">Job</label><select id="aRole">${roleOpts(roles.length === 1 ? roles[0].id : '')}</select></div>
+      <div id="aJob"></div>
       <label class="check"><input type="checkbox" id="aCash"> Can collect cash from customers</label>
       <p class="muted" style="margin:0">We text them a PIN. They sign in with their phone number and that PIN, and keep their access every night.</p>
       ${onlyOrganisers ? '' : ROLE_KEY}
       <div id="addMsg"></div>
       <div class="sheet-dock"><button class="big" type="submit" id="aBtn">Add and text their PIN</button></div></form>`, { label: `Add ${noun}` });
     const v = id => $(id, box).value.trim();
+    const pick = jobPicker($('#aJob', box), roles, 'a');
     $('#addForm', box).onsubmit = ev => {
       ev.preventDefault();
-      const role = $('#aRole', box).value;
+      const role = pick.role();
       if (!v('#aName')) { say($('#addMsg', box), 'Add their name.', 'bad'); return $('#aName', box).focus(); }
       if (!v('#aPhone')) { say($('#addMsg', box), 'Add their phone number, e.g. 024 123 4567.', 'bad'); return $('#aPhone', box).focus(); }
-      if (!role) { say($('#addMsg', box), 'Pick their job.', 'bad'); return $('#aRole', box).focus(); }
+      if (!role) { say($('#addMsg', box), 'Pick their job.', 'bad'); return pick.focus(); }
       if (['superAdmin', 'director'].includes(role) && !confirm(`Give ${v('#aName')} the ${roles.find(r => r.id === role).name} job? They’ll be able to change almost everything.`)) return;
       busy($('#aBtn', box), async () => {
         try {
-          const r = await sapi('/api/admin/people/add', { method: 'POST', body: { name: v('#aName'), nickname: v('#aNick'), phone: v('#aPhone'), role, canCollectCash: $('#aCash', box).checked } });
+          const r = await sapi('/api/admin/people/add', { method: 'POST', body: { name: v('#aName'), nickname: v('#aNick'), phone: v('#aPhone'), role, extraRoles: pick.extras(), canCollectCash: $('#aCash', box).checked } });
           close(); await again({ pins: [r] });
         } catch (e) { say($('#addMsg', box), e.message, 'bad'); }
       }, 'Adding…');
@@ -112,7 +113,7 @@ export async function staffView(el, user, notice = {}) {
     const details = () => {
       body.innerHTML = `<h2>${esc(s.name || s.email)}</h2>
         <dl class="pfacts">
-          ${fact('Job', esc(s.roleName))}
+          ${fact('Job', esc([s.roleName, ...(s.extraNames || [])].join(' + ')))}
           ${s.nickname ? fact('Nickname', `“${esc(s.nickname)}” (what customers see)`) : ''}
           ${fact('Phone', s.phone ? `<a href="tel:${esc(s.phone)}">${esc(s.phone)}</a>` : '<span class="flag warn">No phone yet</span>')}
           ${fact('Last signed in', esc(s.lastSignInAt ? when(s.lastSignInAt) : s.hasPin ? 'Not yet' : 'No PIN yet'))}
@@ -162,19 +163,21 @@ export async function staffView(el, user, notice = {}) {
         <div class="sfield"><label for="eName">Full name (official)</label><input id="eName" maxlength="80" autocapitalize="words" value="${esc(s.name)}"></div>
         <div class="sfield"><label for="eNick">Nickname (optional)</label><input id="eNick" maxlength="30" autocomplete="off" value="${esc(s.nickname || '')}" placeholder="e.g. Shatta"><span class="hint">The name customers know them by. It shows on tips, bills and receipts; pay and reports use the full name.</span></div>
         <div class="sfield"><label for="ePhone">Phone number</label><input id="ePhone" type="tel" inputmode="tel" value="${esc(s.phone)}"></div>
-        <div class="sfield"><label for="eRole">Job</label><select id="eRole">${roleOpts(s.role)}</select></div>
+        <div id="eJob"></div>
         ${share ? `<div class="sfield"><label for="eShare">Their share of the club (%)</label><input id="eShare" inputmode="decimal" value="${esc(s.sharePct ?? '')}" placeholder="e.g. 35"></div>` : ''}
         ${onlyOrganisers ? '' : ROLE_KEY}
         <div id="pMsg"></div>
         <div class="sheet-dock" style="display:grid;gap:6px"><button class="big" type="submit" id="eSave">Save</button><button type="button" class="link" id="eBack" style="justify-self:center;background:none;border:0;color:var(--paper)">Cancel</button></div></form>`;
+      const pick = jobPicker($('#eJob', box), roles, 'e', s.role, s.extraRoles || []);
       $('#eName', box).focus();
       $('#eBack', box).onclick = details;
       $('#eForm', box).onsubmit = ev => {
         ev.preventDefault();
-        const role = $('#eRole', box).value;
+        const role = pick.role();
+        if (!role) { msg('Pick their job.', 'bad'); return; }
         busy($('#eSave', box), async () => {
           try {
-            await sapi('/api/admin/people/update', { method: 'POST', body: { uid: s.uid, name: $('#eName', box).value, nickname: $('#eNick', box).value, phone: $('#ePhone', box).value, role, ...($('#eShare', box) ? { sharePct: $('#eShare', box).value } : {}) } });
+            await sapi('/api/admin/people/update', { method: 'POST', body: { uid: s.uid, name: $('#eName', box).value, nickname: $('#eNick', box).value, phone: $('#ePhone', box).value, role, extraRoles: pick.extras(), ...($('#eShare', box) ? { sharePct: $('#eShare', box).value } : {}) } });
             await done({ text: role !== s.role ? `Saved. ${s.name}’s new job works on their next tap.` : `Saved ${$('#eName', box).value.trim() || s.name}.` });
           } catch (err) { msg(err.message, 'bad'); }
         });
