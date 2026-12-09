@@ -15,6 +15,7 @@
 import { $, $$, esc, tableBillLines } from '../app.js';
 import { requireStaff, staffHeader, sapi } from '../staff.js';
 import { bottomNav, sheet, say, st, every, money, when, ask, backBar, bindBackBar, upcomingBookings, dayName } from '../lib/ops-ui.js';
+import { booksHome, overviewView, weekView, dayView, creditView, budgetBooksView, stockCheckView, setupView } from '../lib/books-views.js';
 import { accraDayKey, loadFee, momoDirectOff } from '../app.js';
 loadFee().catch(() => {});
 import { accountsView, ticketsView, findOrderView, expensesView, nightsView, salesView, closingView, approvalsView, productsView, stockAdminView, eodListView, eodView, moneyView, expenseSheet, explainSheet, budgetView, paymentsView, commissionsView, toApproveView, stockValueView, salesListView, openSales, evolveitView, walletWaitingHtml, bindWalletWaiting, momoPhoneView, purchasesView, cashReceiveView, feedbackInboxView, chargesView, financeNightView, tabClearView } from '../lib/ops-views.js';
@@ -81,7 +82,10 @@ async function route() {
     if (key === 'finance') { app.innerHTML = `${back()}<div id="fnv"></div>`; bindBack(); return await financeNightView($('#fnv'), arg); }
     if (key === 'opentabs') { app.innerHTML = `${back()}<div id="otv"></div>`; bindBack(); return await tabClearView($('#otv')); }
     if (key === 'charges') { app.innerHTML = `${back()}<div id="chv"></div>`; bindBack(); return await chargesView($('#chv')); }
-    if (key === 'money') { app.innerHTML = `${director ? '' : back()}<div id="mv"></div>`; bindBack(); return await moneyView($('#mv')); }
+    if (key === 'money') { app.innerHTML = `${director ? '' : back()}${director ? '<button class="big ghost" data-goto="books" style="margin-bottom:12px">Books: the week, sales by night and event, credit, expected money</button>' : ''}<div id="mv"></div>`; bindBack(); return await moneyView($('#mv')); }
+    // Books (finance keeps them; directors read them).
+    const bk = director && { books: booksHome, 'bk-overview': overviewView, 'bk-week': weekView, 'bk-day': dayView, 'bk-credit': creditView, 'bk-budget': budgetBooksView, 'bk-stock': stockCheckView, 'bk-setup': setupView }[key];
+    if (bk) { app.innerHTML = `${back('', key === 'books' ? 'money' : 'books')}<div id="bkv"></div>`; bindBack(); return await bk($('#bkv'), key === 'books' ? { canEdit: false } : arg); }
     stop = every(30000, alive => tonight(alive).catch(e => alive() && fail(e)));
   } catch (e) { fail(e); }
 }
@@ -162,7 +166,7 @@ async function tonight(alive) {
   $$('[data-sl]', app).forEach(b => b.onclick = () => openSales({ period: 'today', method: b.dataset.sl }));
   $$('[data-slp]', app).forEach(b => b.onclick = () => openSales({ period: 'today', person: b.dataset.slp }));
   $$('[data-explain]', app).forEach(b => b.onclick = () => explainSheet(toExplain[Number(b.dataset.explain)], () => { note('Explanation saved. Finance can see it.'); tonight().catch(fail); }));
-  $('#addExp') && ($('#addExp').onclick = async () => { const m = await sapi('/api/ops/money?period=today').catch(() => null); expenseSheet(m, r => note(r?.needsApproval ? 'Saved. It’s above the limit, so it waits for a director.' : 'Expense saved.')); });
+  $('#addExp') && ($('#addExp').onclick = async () => { const m = await sapi('/api/ops/money?period=today').catch(() => null); expenseSheet(m, r => note(r?.needsApproval ? (r.overBudget ? `Saved. It’s ${r.overBudget}, so it waits for a director.` : 'Saved. It’s above the limit, so it waits for a director.') : 'Expense saved.')); });
   $$('[data-goto]:not(.back-btn)', app).forEach(b => b.onclick = () => { location.hash = b.dataset.goto; });
   bindWalletWaiting(app, wl, (m, kind) => { flashNote(m, kind); tonight().catch(fail); });
   $('#psUp') && ($('#psUp').onclick = async () => { try { await sapi('/api/ops/paystack-down', { method: 'POST', body: { on: false } }); flashNote('Paystack is back on.'); tonight().catch(fail); } catch (e) { flashNote(e.message, 'bad'); } });
@@ -216,6 +220,7 @@ function more() {
   // Grouped, so each thing is quick to find (no scrolling through one long list).
   const groups = director ? [
     ['Money', [['accounts', 'Night accounts', 'What the drinks should bring; who isn’t aligned'], ['salaries', 'Salaries and loans', 'What staff are paid'], ['budget', 'Bills and budget', 'What’s due this month'], ['commissions', 'Commissions', '10% on tables over GHS 3,000'], ['reports', 'End-of-day reports', 'Each night, signed off'], ['saleslist', 'Every sale', 'One by one: what, who, how paid'], ['sales', 'Tonight in detail', 'By waiter, by bar, by drink'], ['stockvalue', 'Stock value', 'What’s in the bars, at cost'], ['finance', 'Night’s finances', 'Sales, Paystack fees, settlement, every payment'], ['charges', 'How customers pay', 'Cash, Paystack, big bills: what each costs'], ['evolveit', 'Due to EvolveIT', 'Charges on big bills paid to the wallet']]],
+    ['Books', [['bk-week', 'The week', 'Friday and Saturday side by side'], ['bk-overview', 'Sales and expected money', 'By night, event and period'], ['bk-credit', 'Credit book', 'Who owes the club'], ['bk-budget', 'Budget by code', 'What’s left on each line'], ['bk-stock', 'Drinks stock check', 'Stock against drinks sold']]],
     ['Tabs', [['opentabs', 'Tabs left open', 'Clear tabs still open after a night'], ['testmode', 'Test mode and voids', 'Practice runs; take back a sale that never happened']]],
     ['People', [['staff', 'Staff', 'Add people, send PINs'], ['feedback', 'Staff feedback', 'Complaints and ideas'], ['perf', 'Performance reviews', 'Each staff member, every month'], ['@admin.html#members', 'Members', 'Members and passes']]],
     ['Floor', [['tables', 'Tables', 'Open tables and what they owe'], ['reviews', 'Customer reviews', 'What customers say']]],

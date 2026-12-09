@@ -524,7 +524,7 @@ export async function moneyView(el, period = 'today') {
       ${d.missingCost.length ? `<p style="margin:0">${amber('No cost entered for:')} ${d.missingCost.map(esc).join(', ')}. Finance can add it under Drinks &amp; prices.</p>` : ''}
       ${d.rows.length ? `<h3 class="group-h">By drink <small class="muted">(tap one: who bought it)</small></h3><div class="lines-list">${d.rows.map(r => `<div class="ln tap" data-sldrink="${esc(r.name)}"><span>${esc(r.name)}<br><small>${r.qty} sold · ${money(r.salesPesewas)} · cost ${money(r.costPesewas)}</small></span><span style="white-space:nowrap">${signed(r.profitPesewas)}</span></div>`).join('')}</div>` : ''}</details>
     <details class="fold"><summary>Expenses (${live.length})</summary>
-      ${m.expenses.length ? `<div class="lines-list">${m.expenses.map(e => `<div class="ln" style="${e.removed ? 'opacity:.55' : ''}"><span><b>${esc(e.description)}</b><br><small class="muted">${esc(e.categoryLabel)} · ${esc(dayName(e.date))} · ${esc(e.paidWith)} · ${esc(e.recordedByName)}${e.removed ? ` · taken off by ${esc(e.removedByName)}: ${esc(e.removedReason)}` : ''}${e.approval === 'pending' ? ' · <b>waiting for a director</b>' : e.approval === 'refused' ? ` · <b>refused by ${esc(e.decidedByName)}</b>: ${esc(e.decisionNote)}` : ''}</small></span>
+      ${m.expenses.length ? `<div class="lines-list">${m.expenses.map(e => `<div class="ln" style="${e.removed ? 'opacity:.55' : ''}"><span><b>${esc(e.description)}</b><br><small class="muted">${e.budgetCode ? `${esc(e.budgetCode)} · ` : ''}${esc(e.categoryLabel)} · ${esc(dayName(e.date))} · ${esc(e.paidWith)} · ${esc(e.recordedByName)}${e.removed ? ` · taken off by ${esc(e.removedByName)}: ${esc(e.removedReason)}` : ''}${e.approval === 'pending' ? ' · <b>waiting for a director</b>' : e.approval === 'refused' ? ` · <b>refused by ${esc(e.decidedByName)}</b>: ${esc(e.decisionNote)}` : ''}</small></span>
         <span>${e.removed ? `<s>${money(e.amountPesewas)}</s>` : money(e.amountPesewas)}${e.canRemove ? `<br><button class="sbtn" data-rmexp="${esc(e.id)}">Take off</button>` : ''}</span></div>`).join('')}</div>` : '<p class="muted" style="margin:0">No expenses recorded.</p>'}</details>
     ${m.purchases.length ? `<details class="fold"><summary>Drinks bought (${m.purchases.length})</summary><div class="lines-list">${m.purchases.map(x => lineRow(`<b>${x.qty} × ${esc(x.productName)}</b>`, money(x.costPesewas), `${esc(dayName(x.date))} · ${esc(x.recordedByName)}${x.supplier ? ` · ${esc(x.supplier)}` : ''}`)).join('')}</div></details>` : ''}
     ${m.byNight.length > 1 ? `<details class="fold"><summary>Night by night</summary><div class="lines-list">${m.byNight.map(r => lineRow(esc(dayName(r.date)), signed(r.profitPesewas), `in ${money(r.inPesewas)} · out ${money(r.outPesewas)}`)).join('')}</div></details>` : ''}
@@ -542,7 +542,7 @@ export async function moneyView(el, period = 'today') {
   $$('[data-per]', el).forEach(b => b.onclick = () => moneyView(el, b.dataset.per));
   $$('[data-sl]', el).forEach(b => b.onclick = () => openSales({ period: m.period.key === 'custom' ? 'today' : m.period.key, method: b.dataset.sl }));
   $$('[data-sldrink]', el).forEach(b => b.onclick = () => openSales({ period: m.period.key === 'custom' ? 'today' : m.period.key, drink: b.dataset.sldrink }));
-  $('#addExp', el) && ($('#addExp', el).onclick = () => expenseSheet(m, async r => { await moneyView(el, m.period.key); say($('#mMsg', el), r?.needsApproval ? 'Saved. It’s above the limit, so it waits for a director.' : 'Expense saved.'); }));
+  $('#addExp', el) && ($('#addExp', el).onclick = () => expenseSheet(m, async r => { await moneyView(el, m.period.key); say($('#mMsg', el), r?.needsApproval ? (r.overBudget ? `Saved. It’s ${r.overBudget}, so it waits for a director.` : 'Saved. It’s above the limit, so it waits for a director.') : 'Expense saved.'); }));
   $$('[data-rmexp]', el).forEach(b => b.onclick = () => {
     const { box, close } = sheet(`<h2>Take off this expense</h2><p class="muted" style="margin:0">It stays on record, crossed out.</p>
       <div class="sfield"><label for="rxWhy">Why</label><input id="rxWhy" maxlength="200" placeholder="e.g. entered twice"></div><div id="rxMsg"></div>
@@ -552,18 +552,33 @@ export async function moneyView(el, period = 'today') {
 }
 
 // Add an expense: what for, how much, how it was paid. Shared by the manager and finance.
+// Once finance has a budget by code for the month, the expense names its budget line (and the
+// budget decides whether a director must approve it); otherwise it picks a category as before.
 export function expenseSheet(m, done) {
   const cats = m?.categories || {};
   const { box, close } = sheet(`<h2>Add an expense</h2>
-    <div class="sfield"><label for="exCat">What for</label><select id="exCat"><option value="">Pick one</option>${Object.entries(cats).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
+    <div class="sfield" id="exCodeF" hidden><label for="exCode">Budget line</label><select id="exCode"></select><span class="hint" id="exCodeHint"></span></div>
+    <div class="sfield" id="exCatF"><label for="exCat">What for</label><select id="exCat"><option value="">Pick one</option>${Object.entries(cats).map(([k, v]) => `<option value="${k}">${esc(v)}</option>`).join('')}</select></div>
     <div class="sfield"><label for="exDesc">Details</label><input id="exDesc" maxlength="160" placeholder="e.g. DJ Kofi, Saturday"></div>
     ${moneyField('exAmt', 'Amount (GHS)')}
     <div class="sfield"><label for="exPaid">Paid with</label><select id="exPaid"><option value="cash">Cash</option><option value="momo">MoMo</option><option value="bank">Bank</option></select></div>
     <div class="sfield"><label for="exDate">Which night</label><input id="exDate" type="date" value="${esc(m?.period?.to || '')}"></div>
     <div id="exMsg"></div><button class="big" id="exGo">Save expense</button><button class="big ghost" data-close>Cancel</button>`, { label: 'Add an expense' });
+  let coded = false;
+  const loadCodes = async () => {
+    const month = ($('#exDate', box).value || '').slice(0, 7);
+    const c = await sapi(`/api/ops/books/codes${month ? `?month=${month}` : ''}`).catch(() => null);
+    coded = !!c?.hasBudget;
+    $('#exCodeF', box).hidden = !coded; $('#exCatF', box).hidden = coded;
+    if (!coded) return;
+    const list = [...c.codes].sort((a, b) => Number(b.inBudget) - Number(a.inBudget) || a.code.localeCompare(b.code, 'en', { numeric: true }));
+    $('#exCode', box).innerHTML = `<option value="">Pick the line</option>${list.map(x => `<option value="${esc(x.code)}">${esc(x.code)} ${esc(x.name)}${x.inBudget ? ` · ${money(Math.max(0, x.leftPesewas))} left` : ' · not in this month’s budget'}</option>`).join('')}`;
+    $('#exCodeHint', box).textContent = `Within its line and the month’s budget (${money(Math.max(0, c.monthLeftPesewas))} left) it goes through. Over, it waits for a director.`;
+  };
+  loadCodes(); $('#exDate', box).onchange = loadCodes;
   $('#exGo', box).onclick = async () => {
     try {
-      const r = await busy($('#exGo', box), () => sapi('/api/ops/expenses', { method: 'POST', body: { category: $('#exCat', box).value, description: $('#exDesc', box).value, amountPesewas: ghsIn($('#exAmt', box).value), paidWith: $('#exPaid', box).value, date: $('#exDate', box).value } }));
+      const r = await busy($('#exGo', box), () => sapi('/api/ops/expenses', { method: 'POST', body: { ...(coded ? { budgetCode: $('#exCode', box).value } : { category: $('#exCat', box).value }), description: $('#exDesc', box).value, amountPesewas: ghsIn($('#exAmt', box).value), paidWith: $('#exPaid', box).value, date: $('#exDate', box).value } }));
       close(); done?.(r);
     } catch (e) { say($('#exMsg', box), e.message, 'bad'); }
   };
@@ -931,7 +946,7 @@ export async function expensesView(el, period = 'today') {
       ${e.removed ? `<span class="sub">Taken off by ${esc(e.removedByName)}: “${esc(e.removedReason)}”</span>` : ''}${e.decisionNote ? `<span class="sub">${esc(e.decidedByName)}: “${esc(e.decisionNote)}”</span>` : ''}
       ${e.canRemove ? `<span class="btn-row"><button class="mid" data-rm="${esc(e.id)}">Take it off</button></span>` : ''}</div>`).join('') || '<div class="empty-box"><b>No expenses</b>Tap “Add an expense” when money is spent.</div>'}</div>`;
   $$('[data-per]', el).forEach(b => b.onclick = () => expensesView(el, b.dataset.per));
-  $('#exAdd', el).onclick = () => expenseSheet(m, r => { expensesView(el, period).then(() => say($('#exMsgTop', el), r?.needsApproval ? 'Saved. It’s above the limit, so it waits for a director.' : 'Expense saved.')); });
+  $('#exAdd', el).onclick = () => expenseSheet(m, r => { expensesView(el, period).then(() => say($('#exMsgTop', el), r?.needsApproval ? (r.overBudget ? `Saved. It’s ${r.overBudget}, so it waits for a director.` : 'Saved. It’s above the limit, so it waits for a director.') : 'Expense saved.')); });
   $$('[data-rm]', el).forEach(b => b.onclick = async () => {
     const reason = prompt('Why take it off? (e.g. typed twice)'); if (!reason) return;
     try { await sapi('/api/ops/expenses/remove', { method: 'POST', body: { id: b.dataset.rm, reason } }); expensesView(el, period); } catch (e) { say($('#exMsgTop', el), e.message, 'bad'); }

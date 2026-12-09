@@ -30,6 +30,9 @@ import * as voidSale from './void-sale.js';
 import * as wallet from './wallet.js';
 import * as evolveit from './evolveit.js';
 import * as momoPhone from './momophone.js';
+import * as books from './books.js';
+import * as bookSales from './books-sales.js';
+import * as bookReport from './books-report.js';
 
 export async function opsRoute(m, p, u, b, env, user) {
   const q = k => u.searchParams.get(k) || undefined;
@@ -94,6 +97,16 @@ export async function opsRoute(m, p, u, b, env, user) {
       case '/api/ops/finance-night': return fin.nightFinance(env, user, { date: q('date'), channel: q('channel') });
       case '/api/ops/trial-reset': return trial.trialResetPreview(env, user);
       case '/api/ops/tabs/stale': return tabClear.staleTabsView(env, user);
+      // Books (finance, phase 1)
+      case '/api/ops/books/setup': return books.setup(env, user);
+      case '/api/ops/books/budget': return books.budgetScreen(env, user, { month: q('month') });
+      case '/api/ops/books/codes': return books.expenseCodes(env, user, { month: q('month') });
+      case '/api/ops/books/day': return bookSales.dayScreen(env, user, { date: q('date') });
+      case '/api/ops/books/credit': return bookSales.creditBook(env, user);
+      case '/api/ops/books/stock': return bookSales.stockCheck(env, user, { id: q('id'), from: q('from'), to: q('to') });
+      case '/api/ops/books/overview': return bookReport.overview(env, user, { period: q('period'), from: q('from'), to: q('to'), asOf: q('asOf') });
+      case '/api/ops/books/week': return bookReport.week(env, user, { date: q('date') });
+      case '/api/ops/books/settings': return bookReport.getSettings(env, user);
     }
     return undefined;
   }
@@ -192,6 +205,17 @@ export async function opsRoute(m, p, u, b, env, user) {
     case '/api/ops/bills/remove': return budget.removeBill(env, b, user);
     case '/api/ops/bills/copy': return budget.copyMonth(env, b, user);
     case '/api/ops/expenses/remove': return money.removeExpense(env, b, user);
+    case '/api/ops/books/starter': return books.loadStarter(env, user);
+    case '/api/ops/books/account': return books.saveAccount(env, b, user);
+    case '/api/ops/books/code': return books.saveCode(env, b, user);
+    case '/api/ops/books/budget': return books.saveBudget(env, b, user);
+    case '/api/ops/books/budget/move': return books.moveBudget(env, b, user);
+    case '/api/ops/books/day': return bookSales.saveDay(env, b, user);
+    case '/api/ops/books/credit': return bookSales.addCredit(env, b, user);
+    case '/api/ops/books/credit/repay': return bookSales.repayCredit(env, b, user);
+    case '/api/ops/books/credit/remove': return bookSales.removeCredit(env, b, user);
+    case '/api/ops/books/stock': return bookSales.saveStockCheck(env, b, user);
+    case '/api/ops/books/settings': return bookReport.saveSettings(env, b, user);
   }
   return undefined;
 }
