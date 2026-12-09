@@ -39,7 +39,10 @@ const validCode = c => /^[A-Z0-9][A-Z0-9-]{0,19}$/.test(c);
 
 // ── Chart of accounts and budget codes ──
 const accountView = d => ({ code: d.id, name: d.fields.name, type: d.fields.type, normal: d.fields.normal, purpose: d.fields.purpose || '', active: d.fields.active !== false });
-const codeView = d => ({ code: d.id, name: d.fields.name, kind: d.fields.kind, glCode: d.fields.glCode || '', group: d.fields.group || '', category: d.fields.category || 'other', productId: d.fields.productId || '', active: d.fields.active !== false });
+// Bottles in one pack the club buys: small bottles come in crates of 24 (owner, Dec 2026), big
+// bottles are bought singly. Budget quantities and unit costs for a code are per pack.
+export const perPackOf = (code, f = {}) => (Number(f.perPack) >= 1 ? Number(f.perPack) : /^SB-/.test(code) ? 24 : 1);
+const codeView = d => ({ perPack: perPackOf(d.id, d.fields), code: d.id, name: d.fields.name, kind: d.fields.kind, glCode: d.fields.glCode || '', group: d.fields.group || '', category: d.fields.category || 'other', productId: d.fields.productId || '', active: d.fields.active !== false });
 const byCode = (a, b) => a.code.localeCompare(b.code, 'en', { numeric: true });
 export async function allCodes(env) { return (await listDocs(env, 'fin_codes')).map(codeView).sort(byCode); }
 
@@ -63,7 +66,7 @@ export async function loadStarter(env, user) {
   }
   for (const [code, name, kind, glCode, group] of STARTER_CODES) {
     if (seenC.has(code)) continue;
-    await setDoc(env, 'fin_codes', code, { code, name, kind, glCode, group, category: kind === 'stock' ? 'drinks' : STARTER_CATEGORY[code] || 'other', productId: kind === 'stock' ? drink(name) : '', active: true, ...who(user), at }); codes++;
+    await setDoc(env, 'fin_codes', code, { code, name, kind, glCode, group, category: kind === 'stock' ? 'drinks' : STARTER_CATEGORY[code] || 'other', productId: kind === 'stock' ? drink(name) : '', perPack: perPackOf(code), active: true, ...who(user), at }); codes++;
   }
   await audit(env, user, 'BOOKS_STARTER_LOADED', { accounts, codes });
   return { accounts, codes };
@@ -94,8 +97,10 @@ export async function saveCode(env, b, user) {
   const glCode = normCode(b?.glCode);
   if (glCode) { const acc = await getDoc(env, 'fin_accounts', glCode); if (!acc) return { error: `Account ${glCode} isn’t in the chart of accounts. Add it first.` }; if (acc.fields.active === false) return { error: `Account ${glCode} is retired.` }; }
   const category = kind === 'stock' ? 'drinks' : EXPENSE_CATEGORIES[b?.category] ? b.category : 'other';
+  const perPack = kind === 'stock' ? (b?.perPack === '' || b?.perPack == null ? perPackOf(code, old?.fields) : int(b.perPack)) : 1;
+  if (!(perPack >= 1 && perPack <= 100)) return { error: 'Bottles per crate is a whole number from 1 to 100 (1 if bought singly).' };
   await setDoc(env, 'fin_codes', code, { ...(old?.fields || {}), code, name, kind, glCode, group: clean(b?.group, 40) || (kind === 'stock' ? 'Drinks' : 'Running costs'), category,
-    productId: kind === 'stock' ? clean(b?.productId, 60) : '', active: b?.active !== false, ...who(user), at: now() });
+    productId: kind === 'stock' ? clean(b?.productId, 60) : '', perPack, active: b?.active !== false, ...who(user), at: now() });
   await audit(env, user, old ? 'BUDGET_CODE_CHANGED' : 'BUDGET_CODE_ADDED', { code, active: b?.active !== false });
   return { saved: true, code };
 }
@@ -122,7 +127,7 @@ export async function monthBudget(env, m) {
   const [bud, codes] = await Promise.all([getDoc(env, 'fin_budgets', m), allCodes(env)]);
   if (!bud) return null;
   const { spent, noCode, noCodeDrinks } = await spentByCode(env, m, codes);
-  const lines = (bud.fields.lines || []).map(l => ({ ...l, spentPesewas: spent[l.code] || 0, leftPesewas: l.amountPesewas - (spent[l.code] || 0) }))
+  const lines = (bud.fields.lines || []).map(l => ({ ...l, perPack: l.kind === 'stock' ? Number(l.perPack) || perPackOf(l.code) : 1 })).map(l => ({ ...l, spentPesewas: spent[l.code] || 0, leftPesewas: l.amountPesewas - (spent[l.code] || 0) }))
     .map(l => ({ ...l, over: l.leftPesewas < 0, usedPct: l.amountPesewas ? Math.round(100 * l.spentPesewas / l.amountPesewas) : (l.spentPesewas ? 100 : 0) }));
   // Spent on codes that aren't in this month's budget (they still count against the month's total).
   const inBudget = new Set(lines.map(l => l.code));
@@ -160,13 +165,13 @@ export async function saveBudget(env, b, user) {
     if (!(amount >= 0)) { problems.push(`${code}: no amount.`); continue; }
     if (codes[code]?.active === false) { problems.push(`${code} is retired: use a new code.`); continue; }
     const kind = codes[code]?.kind || (r?.kind === 'stock' || /^(BB|SB)-/.test(code) ? 'stock' : 'expense');
-    lines.push({ code, name: name || code, kind, glCode: codes[code]?.glCode || normCode(r?.glCode), group: codes[code]?.group || clean(r?.group, 40) || (kind === 'stock' ? 'Drinks' : 'Running costs'),
+    lines.push({ perPack: kind === 'stock' ? (codes[code]?.perPack || perPackOf(code)) : 1, code, name: name || code, kind, glCode: codes[code]?.glCode || normCode(r?.glCode), group: codes[code]?.group || clean(r?.group, 40) || (kind === 'stock' ? 'Drinks' : 'Running costs'),
       qty: Number.isFinite(qty) ? qty : null, unitCostPesewas: Number.isInteger(unit) ? unit : null, amountPesewas: amount, uploadedPesewas: amount });
   }
   if (problems.length) return { error: problems.slice(0, 6).join(' '), problems };
   const at = now();
   for (const l of lines.filter(l => !codes[l.code])) {
-    await setDoc(env, 'fin_codes', l.code, { code: l.code, name: l.name, kind: l.kind, glCode: l.glCode, group: l.group, category: l.kind === 'stock' ? 'drinks' : STARTER_CATEGORY[l.code] || 'other', productId: '', active: true, ...who(user), at });
+    await setDoc(env, 'fin_codes', l.code, { code: l.code, name: l.name, kind: l.kind, glCode: l.glCode, group: l.group, category: l.kind === 'stock' ? 'drinks' : STARTER_CATEGORY[l.code] || 'other', productId: '', perPack: l.perPack, active: true, ...who(user), at });
   }
   const old = await getDoc(env, 'fin_budgets', m), version = Number(old?.fields?.version || 0) + 1;
   const doc = { month: m, lines, totalPesewas: sum(lines, l => l.amountPesewas), version, source: b?.source === 'upload' ? 'upload' : 'manual', fileName: clean(b?.fileName, 120), setBy: who(user).by, setByName: who(user).byName, setAt: at };

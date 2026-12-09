@@ -174,3 +174,18 @@ test('drinks stock check: opening + bought − broken − closing, at the sellin
   const next = ok(await ctx.call('GET', '/api/ops/books/stock', { who: ctx.F1 }), 'next check');
   assert.equal(next.check.rows.find(r => r.productId === 'beer').opening, 12, 'next opening = last closing');
 });
+
+test('small bottles come in crates of 24: the budget keeps crates, codes say so, the stock check keeps each drink’s crate size', async () => {
+  const ctx = setup();
+  ok(await ctx.call('POST', '/api/ops/books/starter', { who: ctx.F1 }), 'starter');
+  const set = ok(await ctx.call('GET', '/api/ops/books/setup', { who: ctx.F1 }), 'setup');
+  assert.deepEqual([set.codes.find(c => c.code === 'SB-08').perPack, set.codes.find(c => c.code === 'BB-01').perPack, set.codes.find(c => c.code === 'EX-01').perPack], [24, 1, 1]);
+  ok(await ctx.call('POST', '/api/ops/books/code', { who: ctx.F1, body: { code: 'SB-08', name: 'Club', kind: 'stock', glCode: '1200', productId: 'beer' } }), 'link Club beer to SB-08');
+  assert.match((await ctx.call('POST', '/api/ops/books/code', { who: ctx.F1, body: { code: 'SB-08', name: 'Club', kind: 'stock', perPack: 0 } })).data.error, /Bottles per crate/);
+  ok(await ctx.call('POST', '/api/ops/books/budget', { who: ctx.F1, body: { month: month(), lines: [{ code: 'SB-08', name: 'Club', qty: 3, unitCostPesewas: 26000 }] } }), 'budget: 3 crates at GHS 260');
+  const b = ok(await ctx.call('GET', `/api/ops/books/budget?month=${month()}`, { who: ctx.F1 }), 'budget');
+  const l = b.budget.lines[0];
+  assert.deepEqual([l.qty, l.perPack, l.amountPesewas], [3, 24, 78000]);
+  const n = ok(await ctx.call('GET', '/api/ops/books/stock', { who: ctx.F1 }), 'check');
+  assert.equal(n.check.rows.find(r => r.productId === 'beer').perPack, 24);
+});

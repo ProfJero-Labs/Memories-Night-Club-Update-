@@ -17,14 +17,15 @@
 //   through the bill link, and their payments show here).
 //
 // The drinks stock check: fin_stockchecks/{id}  from, to, lines [{ productId, name, opening,
-//   purchases, waste, closing, costPesewas, pricePesewas }], note, by…, at
+//   purchases, waste, closing (all in bottles), costPesewas, pricePesewas (per bottle), perPack
+//   (bottles in a crate: the page lets finance count in crates) }], note, by…, at
 //   Should have sold = opening + bought − closing − recorded breakages; at the selling price that's
 //   what the drinks should have brought in, compared with the drinks sales recorded for those nights.
 import { getDoc, setDoc, listDocs, queryRecent } from '../lib/firestore.js';
 import { now, id, clean, nightKey, normalizePhone } from '../lib/util.js';
 import { requireRole } from '../lib/auth.js';
 import { FORBIDDEN, bizDate, isDate, audit, int, who, paidNight } from './common.js';
-import { BOOKS_EDIT, BOOKS_VIEW } from './books.js';
+import { BOOKS_EDIT, BOOKS_VIEW, allCodes } from './books.js';
 
 export const CHANNELS = { cash: 'Cash', momo: 'MoMo', pos: 'POS (card machine)', app: 'App / Paystack', credit: 'Credit (owed)' };
 export const KEYED_CHANNELS = ['cash', 'momo', 'pos'];
@@ -248,13 +249,14 @@ export async function stockCheck(env, user, { id: cid, from, to } = {}) {
   const f = isDate(from) ? from : last ? new Date(Date.parse(`${last.to}T12:00:00Z`) + DAY).toISOString().slice(0, 10) : new Date(Date.parse(`${today}T12:00:00Z`) - 6 * DAY).toISOString().slice(0, 10);
   const t = isDate(to) && to >= f ? to : today < f ? f : today;
   const since = new Date(Date.parse(`${f}T00:00:00Z`) - DAY), inRange = d => d >= f && d <= t;
-  const [items, buys, moves, rec] = await Promise.all([listDocs(env, 'menu_items'), queryRecent(env, 'stock_deliveries', 'recordedAt', since, 5000), queryRecent(env, 'stock_moves', 'at', since, 20000), recordedDrinks(env, f, t)]);
+  const [items, buys, moves, rec, codes] = await Promise.all([listDocs(env, 'menu_items'), queryRecent(env, 'stock_deliveries', 'recordedAt', since, 5000), queryRecent(env, 'stock_moves', 'at', since, 20000), recordedDrinks(env, f, t), allCodes(env)]);
+  const pack = Object.fromEntries(codes.filter(c => c.kind === 'stock' && c.productId).map(c => [c.productId, c.perPack]));
   const bought = {}, waste = {};
   for (const d of buys.map(x => x.fields).filter(d => d.status === 'confirmed' && inRange(d.businessDate || nightKey(d.recordedAt)))) bought[d.productId] = (bought[d.productId] || 0) + Number(d.confirmedQty ?? d.qty);
   for (const m of moves.map(x => x.fields).filter(m => m.kind === 'waste' && inRange(m.businessDate || nightKey(m.at)))) waste[m.productId] = (waste[m.productId] || 0) - Number(m.qty);
   const lastClose = Object.fromEntries((last?.lines || []).filter(l => l.closing != null && l.closing !== '').map(l => [l.productId, Number(l.closing)]));
   const lines = items.filter(i => !i.fields.deleted && i.fields.tracked !== false).map(i => ({ productId: i.id, name: i.fields.name, opening: lastClose[i.id] ?? '', purchases: bought[i.id] || 0, waste: waste[i.id] || 0, closing: '',
-    costPesewas: Number(i.fields.costPesewas || 0), pricePesewas: Number(i.fields.pricePesewas || 0) })).sort((a, b) => a.name.localeCompare(b.name));
+    costPesewas: Number(i.fields.costPesewas || 0), pricePesewas: Number(i.fields.pricePesewas || 0), perPack: pack[i.id] || 1 })).sort((a, b) => a.name.localeCompare(b.name));
   return { canEdit: requireRole(user, BOOKS_EDIT), list, check: { id: null, from: f, to: t, note: '', openingFrom: last ? last.to : null, ...checkFigures(lines, rec.pesewas), appRecordedPesewas: rec.appPesewas, appSoldByProduct: rec.drinksByProduct } };
 }
 
@@ -270,6 +272,7 @@ export async function saveStockCheck(env, b, user) {
     const name = clean(r?.name, 80) || 'Drink', l = { productId: clean(r?.productId, 60), name };
     for (const [k, what] of [['opening', 'opening stock'], ['purchases', 'bought'], ['waste', 'broken / free'], ['closing', 'closing stock']]) { const v = num(r?.[k], what, name); if (v?.error) return v; l[k] = v; }
     for (const [k, what] of [['costPesewas', 'cost'], ['pricePesewas', 'selling price']]) { const n = int(r?.[k] ?? 0); if (!(n >= 0)) return { error: `${name}: enter the ${what}.` }; l[k] = n; }
+    l.perPack = Number.isInteger(Number(r?.perPack)) && Number(r.perPack) >= 1 ? Number(r.perPack) : 1;
     lines.push(l);
   }
   if (!lines.some(l => l.closing !== '')) return { error: 'Enter the closing stock of at least one drink.' };

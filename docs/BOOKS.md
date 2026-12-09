@@ -17,6 +17,8 @@ Code: `worker/src/ops/books*.js`, `public/lib/books-views.js`, `public/lib/xlsx-
 
 ## Rules
 
+- **Crates (owner, 9 Dec 2026):** big bottles (BB) are bought singly; small bottles (SB) come in crates of 24. Each stock code has *bottles per crate* (SB 24, BB 1; editable under Set up). Budget quantity and unit cost for a code are per crate, and the budget screen shows the bottles and the cost per bottle. The stock check counts bottles; finance can type crates (`3c` = 3 crates, `3c 5` = 3 crates + 5 bottles).
+
 - **Expenses:** once a month has a budget by code, every expense names its budget line. Inside the line and the month's total it counts at once; over either it waits for a **director** (finance can't approve it, whatever the amount). Drinks lines (BB/SB) are recorded as stock bought, not expenses. Months without a budget by code keep the old per-expense limit.
 - **Expected money** = opening balance + money received from sales (not credit) + credit repaid − expenses − drinks bought, from the day after the opening date. Always shown as *not checked against the bank* until reconciliation exists (a later phase).
 - Each expense stores its budget code and GL account, so the double-entry ledger (a later phase) can post past entries without re-keying.
@@ -27,7 +29,6 @@ Code: `worker/src/ops/books*.js`, `public/lib/books-views.js`, `public/lib/xlsx-
 
 ## Open points for the owner and the accountant
 
-- EX-16 (free cocktails) pointed to account 6130, which isn't in the chart; it uses 5020 (complimentary stock) for now.
-- The budget file's drink quantities look like crates/cartons; the stock check counts single bottles.
+- EX-16 (free cocktails) pointed to account 6130, which isn't in the chart; **owner confirmed (9 Dec 2026): it stays on 5020** (complimentary stock).
 - The accountant should validate the chart before the ledger is switched on.
 - Later phases: requisitions, bank/MoMo/cash reconciliation, the full ledger and statements.
