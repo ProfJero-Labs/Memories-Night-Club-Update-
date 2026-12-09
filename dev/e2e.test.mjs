@@ -493,6 +493,8 @@ test('door: no any-night mode; valid → ENTRY CONFIRMED, again → ALREADY CHEC
   await signInAs(door, 'door@dev');
   await door.waitForURL(/checkin\.html/); await door.waitForLoadState('networkidle');
   assert.equal(await door.locator('#ev option', { hasText: /any night/i }).count(), 0, 'no Any night option');
+  // Typing a code is under "Scan a QR ticket instead" since the door screen put the phone search first (#66).
+  await door.click('#scanBlock summary');
   if (!(await door.inputValue('#ev'))) {
     await door.fill('#code', token); await door.click('#manual button');
     await door.locator('#out').getByText(/choose the night/i).waitFor();
@@ -591,6 +593,7 @@ test('membership: a manager adds someone and gets a one-time code (nothing texte
   // No QR for members: an old pass QR scanned by habit points the door to the number route.
   assert.equal(await mem.locator('#qr').count(), 0, 'the pass shows no QR');
   const step = Math.floor((Date.now() + (pass.skewMs || 0)) / 30000);
+  await door.click('#scanBlock summary');
   await door.fill('#code', `MP1.${pass.passId}.${step}.${await passSig(pass.secret, pass.passId, step)}`); await door.click('#manual button');
   await door.locator('#out').getByText(/use their number/i).waitFor();
   assert.equal(await door.evaluate(() => document.querySelector('#memberGate').open), true);
