@@ -235,3 +235,21 @@ button.hero { text-align: left; color: inherit; font: inherit; cursor: pointer; 
 button.hero::after { content: 'See the sales ›'; font: 600 13px var(--sans); color: var(--muted); }
 button.hero:active { transform: scale(.99); }
 .ln.tap { cursor: pointer; } .ln.tap > span:first-child::after { content: ' ›'; color: var(--muted); }
+
+/* Picture-first (Dec 2026): staff who read little pick by sight, hear and feel each step. */
+.pick .pick-add { flex: 1; min-width: 0; display: flex; align-items: center; gap: 12px; background: none; border: 0; padding: 0; color: inherit; text-align: left; font: inherit; cursor: pointer; min-height: 60px; }
+.pick .pick-add:disabled { cursor: default; }
+.dpic { flex: none; width: 56px; height: 56px; display: grid; place-items: center; font-size: 34px; line-height: 1; background: var(--ink-2); border: 1px solid var(--line-2); border-radius: 10px; object-fit: cover; }
+.pick.on { background: rgba(31, 122, 92, .16); box-shadow: inset 4px 0 0 #2fae7f; }
+.pick.on .qstep { border-color: #2fae7f; }
+.pick.out .dpic { filter: grayscale(1); opacity: .5; }
+.say.good { background: #12352a; border-color: #2fae7f; } .say.bad { background: #3a0d1b; border-color: #ff7a9c; }
+.pay-cash { background: #1f7a5c; } .pay-momo { background: #f2c400; color: #1a1400; }
+.pay-ico { font-size: 22px; line-height: 1; }
+.seg .pm-momo.on { background: #f2c400; color: #1a1400; border-color: #f2c400; } .seg .pm-cash.on { background: #1f7a5c; border-color: #1f7a5c; color: #fff; }
+.big.ok { background: #1f7a5c; }
+.photo-row { display: flex; align-items: center; gap: 12px; flex-wrap: wrap; } .photo-row input[type=file] { flex: 1; min-width: 0; }
+.row-btn.has-pic { grid-template-columns: auto 1fr auto; } .row-btn.has-pic .dpic { width: 44px; height: 44px; font-size: 26px; grid-row: 1 / span 2; grid-column: 1; } .row-btn.has-pic .t, .row-btn.has-pic .s { grid-column: 2; } .row-btn.has-pic .r { grid-column: 3; }
+.twi { display: block; font: 600 12px/1.1 var(--sans); letter-spacing: .02em; text-transform: none; opacity: .85; margin-top: 2px; }
+.twi-on .big, .twi-on .mid { flex-direction: column; gap: 0; }
+.undo-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; } .undo-bar .mid { flex: none; min-width: 110px; }

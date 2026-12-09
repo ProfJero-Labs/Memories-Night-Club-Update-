@@ -1,8 +1,8 @@
 // Selling, shared by the waiter and the bar: pick drinks (showing how many are left, finished ones
 // can't be picked) and take the payment (Cash, or MoMo with its transaction ID).
 import { $, $$, esc } from '../app.js';
-import { sheet, say, busy, money, moneyField, ghsIn, pasteMomoButton } from './ops-ui.js';
-import { drinkMatch, drinkMatchAny } from './shared.js';
+import { sheet, say, busy, money, moneyField, ghsIn, pasteMomoButton, tick } from './ops-ui.js';
+import { drinkMatch, drinkMatchAny, drinkPic } from './shared.js';
 import { momoDirectOff, loadFee } from '../app.js';
 loadFee().catch(() => {});
 
@@ -25,11 +25,12 @@ export function drinkPicker(el, products, { title = 'Pick drinks', top = '', top
     <div class="sfield pick-search"><label for="pkQ">Find a drink</label><input id="pkQ" type="search" inputmode="search" autocomplete="off" enterkeyhint="search" placeholder="Type a name, e.g. Hennessy"></div>
     <div data-list></div>
     <div id="pkMsg"></div>
-    <div class="dock"><button class="big" id="send" disabled>Pick drinks</button></div>`;
+    <div class="dock"><button class="big ok" id="send" disabled>Pick drinks</button></div>`;
   $('[data-back]', el) && ($('[data-back]', el).onclick = onBack);
   if (topEl) $('[data-top]', el).replaceWith(topEl);
   const list = $('[data-list]', el), send = $('#send', el);
-  const row = p => `<div class="pick ${out(p) ? 'out' : ''}"><div class="grow">${esc(p.name)}<small>${money(p.pricePesewas)}${out(p) ? ' · finished' : p.left != null && p.left <= 5 ? ` · only ${p.left} left` : ''}</small></div>
+  // The picture and name are one big button: tap it to add one. − takes one off.
+  const row = p => `<div class="pick ${out(p) ? 'out' : ''} ${cart[p.id] ? 'on' : ''}"><button type="button" class="pick-add" ${out(p) || (cart[p.id] || 0) >= cap(p) ? 'disabled' : ''} data-add="${esc(p.id)}" aria-label="Add one ${esc(p.name)}">${drinkPic(p)}<span class="grow">${esc(p.name)}<small>${money(p.pricePesewas)}${out(p) ? ' · finished' : p.left != null && p.left <= 5 ? ` · only ${p.left} left` : ''}</small></span></button>
     ${out(p) ? '' : `<div class="qstep"><button type="button" data-m="${esc(p.id)}" aria-label="One fewer ${esc(p.name)}">−</button><span>${cart[p.id] || 0}</span><button type="button" data-p="${esc(p.id)}" aria-label="One more ${esc(p.name)}" ${(cart[p.id] || 0) >= cap(p) ? 'disabled' : ''}>+</button></div>`}</div>`;
   const draw = () => {
     let shown = menu.filter(matches);
@@ -44,9 +45,10 @@ export function drinkPicker(el, products, { title = 'Pick drinks', top = '', top
     if (q && picked.length) list.innerHTML += `<h3 class="cat-h">Already picked</h3>${picked.map(row).join('')}`;
     const { total, count } = totals();
     send.disabled = !count; send.textContent = count ? button(`${count} drink${count > 1 ? 's' : ''} · ${money(total)}`) : 'Pick drinks';
-    $$('[data-p],[data-m]', list).forEach(b => b.onclick = () => {
-      const id = b.dataset.p || b.dataset.m, p = menu.find(x => x.id === id);
-      cart[id] = Math.max(0, Math.min(cap(p), (cart[id] || 0) + (b.dataset.p ? 1 : -1))); if (!cart[id]) delete cart[id];
+    $$('[data-p],[data-m],[data-add]', list).forEach(b => b.onclick = () => {
+      const id = b.dataset.p || b.dataset.m || b.dataset.add, p = menu.find(x => x.id === id), up = !b.dataset.m;
+      cart[id] = Math.max(0, Math.min(cap(p), (cart[id] || 0) + (up ? 1 : -1))); if (!cart[id]) delete cart[id];
+      tick();
       const y = scrollY; draw(); scrollTo(0, y);
     });
   };
@@ -116,7 +118,7 @@ export function tipSheet(sapi, defaultUid, done = () => {}) {
 // The payment sheet for a fixed amount. pay({ method, momoRef, momoFrom }) records it; it may throw.
 export function paySheet(totalPesewas, pay, { title = 'Customer pays', sapi = null, tipFor = '', alt = [] } = {}) {
   const { box, close } = sheet(`<h2>${esc(title)}: ${money(totalPesewas)}</h2>
-    <div class="seg" role="radiogroup" aria-label="How they paid"><button type="button" class="mid on" data-pm="cash" role="radio" aria-checked="true">Cash</button>${momoDirectOff() ? '' : '<button type="button" class="mid" data-pm="momo" role="radio" aria-checked="false">MoMo</button>'}</div>
+    <div class="seg" role="radiogroup" aria-label="How they paid"><button type="button" class="mid on pm-cash" data-pm="cash" role="radio" aria-checked="true"><span aria-hidden="true">💵</span> Cash</button>${momoDirectOff() ? '' : '<button type="button" class="mid pm-momo" data-pm="momo" role="radio" aria-checked="false"><span aria-hidden="true">📱</span> MoMo</button>'}</div>
     <div id="psMomo" hidden>
       <div id="psPaste"></div>
       <div class="sfield"><label for="psRef">MoMo transaction ID</label><input id="psRef" maxlength="40" autocomplete="off" autocapitalize="characters" placeholder="From the MoMo text, e.g. 51234567890"><span class="hint">Only when you can see the money arrived on the club’s MoMo number.</span></div>

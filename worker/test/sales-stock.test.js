@@ -167,3 +167,21 @@ test('waiter quick sale: paid first, the bar makes it and it closes itself once 
   const fig = ok(await ctx.call('GET', '/api/ops/my-report', { who: ctx.W1 }), 'report').figures;
   assert.equal(fig.cashCollectedPesewas, 5000);
 });
+
+test('the bar handed the wrong ticket: Undo puts it back on the list and the drinks back in stock; only its bartender, only briefly', async () => {
+  const ctx = setup();
+  await addStock(ctx, 5);
+  const tab = ok(await ctx.call('POST', '/api/ops/tabs/open', { who: ctx.W1, body: { table: '4' } }), 'open');
+  const r = ok(await ctx.call('POST', '/api/ops/tabs/round', { who: ctx.W1, body: { tabId: tab.id, lines: [{ productId: 'beer', qty: 2 }] } }), 'two beers');
+  const rid = r.roundId || ctx.store.list('rounds').find(x => x.fields.tabId === tab.id).id;
+  ok(await ctx.call('POST', '/api/ops/bar/round', { who: ctx.B1, body: { roundId: rid, action: 'hand' } }), 'handed');
+  assert.equal((await ctx.call('POST', '/api/ops/bar/round', { who: ctx.B2, body: { roundId: rid, action: 'unhand' } })).status, 403, 'another bartender can’t');
+  ok(await ctx.call('POST', '/api/ops/bar/round', { who: ctx.B1, body: { roundId: rid, action: 'unhand' } }), 'undone');
+  assert.equal(ctx.store.get('rounds', rid).fields.status, 'ready');
+  assert.equal(await left(ctx), 3, 'held again for the ticket at the bar, not given twice');
+  ok(await ctx.call('POST', '/api/ops/bar/round', { who: ctx.B1, body: { roundId: rid, action: 'hand' } }), 'handed again');
+  assert.equal(await left(ctx), 3);
+  // Too late: after 2 minutes only the bar manager can.
+  const f = ctx.store.get('rounds', rid).fields; ctx.store.seed('rounds', rid, { ...f, handedAt: new Date(Date.now() - 3 * 60e3).toISOString() });
+  assert.equal((await ctx.call('POST', '/api/ops/bar/round', { who: ctx.B1, body: { roundId: rid, action: 'unhand' } })).status, 403);
+});

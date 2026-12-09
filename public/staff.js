@@ -2,6 +2,7 @@
 // call carrying the Firebase ID token, and the Worker checks the role on every request.
 import { onUser, idToken, signOutUser } from './firebase.js';
 import { api, esc, CREDIT } from './app.js';
+import { twiOn, setTwi, startTwi } from './lib/twi.js';
 
 export const roleOf = claims => (claims?.admin === true ? 'superAdmin' : claims?.role || '');
 export const ROLE_LABEL = { superAdmin: 'System admin', director: 'Director', manager: 'Manager', hrManager: 'Human manager', finance: 'Finance officer', eventManager: 'Event manager', media: 'Media', doorStaff: 'Front office', security: 'Security', barManager: 'Bar manager', barStaff: 'Bartender', waitStaff: 'Waiter / waitress', cashier: 'Cashier', dj: 'DJ', mc: 'MC', organiser: 'Organiser' };
@@ -50,6 +51,8 @@ export function staffHeader(user, title) {
         ${user.role === 'eventManager' && !location.pathname.endsWith('waiter.html') ? '<a role="menuitem" class="acct-link" href="waiter.html">Serve tables (like a waiter)</a>' : ''}
         <button type="button" role="menuitem" id="myPass">My pass (for the gate)</button>
         <button type="button" role="menuitem" id="changePin">Change my PIN</button>
+        <button type="button" role="menuitem" id="twiBtn" aria-pressed="${twiOn()}">${twiOn() ? 'Turn off Twi words' : 'Twi words on buttons'}</button>
+        <button type="button" role="menuitem" id="soundBtn" aria-pressed="${localStorage.getItem('mem-sound') !== 'off'}">${localStorage.getItem('mem-sound') === 'off' ? 'Turn sounds on' : 'Turn sounds off'}</button>
         <button type="button" role="menuitem" data-install hidden>Install the app</button>
         <button type="button" role="menuitem" id="signout" class="danger">Sign out</button>
       </div></div></div>
@@ -64,6 +67,9 @@ export function staffHeader(user, title) {
   document.addEventListener('keydown', e => { if (e.key === 'Escape') toggle(false); });
   h.querySelector('#signout').onclick = () => { signOutUser().then(() => location.replace('login.html')); };
   h.querySelector('#changePin').onclick = () => { toggle(false); changePin(user); };
+  h.querySelector('#twiBtn').onclick = () => { setTwi(!twiOn()); location.reload(); };
+  h.querySelector('#soundBtn').onclick = () => { localStorage.setItem('mem-sound', localStorage.getItem('mem-sound') === 'off' ? 'on' : 'off'); location.reload(); };
+  startTwi();
   // Staff are members: "My pass" puts this person's pass on this phone (their sign-in is the proof).
   h.querySelector('#myPass').onclick = async ev => {
     const b = ev.currentTarget; b.disabled = true; b.textContent = 'Opening…';

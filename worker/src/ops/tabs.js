@@ -391,6 +391,7 @@ export async function barWaiters(env, user, { stationId }) {
 
 const issueMoves = (rid, f) => f.lines.map(l => ({ productId: l.productId, productName: l.name, stationId: f.stationId, qty: -l.qty, kind: 'issue', ref: rid, tabId: f.tabId, toWaiterUid: f.waiterUid, toWaiterName: f.waiterName, businessDate: f.businessDate }));
 
+export const UNHAND_MINUTES = 2;
 export async function barRound(env, b, user) {
   if (!requireRole(user, BAR_HANDS)) return FORBIDDEN;
   const rid = String(b?.roundId || ''), action = b?.action;
@@ -416,6 +417,17 @@ export async function barRound(env, b, user) {
       if (!['waiting', 'preparing', 'ready'].includes(f.status)) return { error: f.status === 'handed' ? 'Already handed over.' : f.status === 'taken' ? 'The waiter says they took it: tap Confirm or Not taken.' : 'This order isn’t at the bar.' };
       next = { ...f, status: 'handed', handedAt: at, handedBy: uidOf(user), handedByName: byName };
       moves = issueMoves(rid, f);
+    } else if (action === 'unhand') {
+      // Tapped Handed on the wrong ticket: undone within UNHAND_MINUTES by whoever tapped it (the
+      // bar manager any time), while the waiter hasn't moved on with it and the tab is still open.
+      if (f.status !== 'handed') return { error: 'Only a ticket just handed over can be undone.' };
+      const boss = requireRole(user, ['superAdmin', 'manager', 'barManager']);
+      if (!boss && f.handedBy !== uidOf(user)) return { error: 'Only the person who handed it over can undo it.', status: 403 };
+      if (!boss && Date.now() - Date.parse(f.handedAt) > UNHAND_MINUTES * 60e3) return { error: `Undo is open for ${UNHAND_MINUTES} minutes. Call the bar manager.`, status: 403 };
+      const tab = foundFields(await batchGet(env, [`tabs/${f.tabId}`], tx), `/tabs/${f.tabId}`);
+      if (tab && tab.fields.status !== 'open') return { error: 'That tab is already closed. Call the Manager.' };
+      next = { ...f, status: 'ready', handedAt: '', handedBy: '', handedByName: '', unhandedAt: at, unhandedByName: byName };
+      moves = issueMoves(rid, f).map(m => ({ ...m, qty: -m.qty, kind: 'issue_undo' }));
     } else if (action === 'confirm_taken') {
       // The waiter already has the drinks: confirmed by the bar, they leave its stock now.
       if (f.status !== 'taken') return { error: 'Nothing to confirm on this order.' };

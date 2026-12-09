@@ -589,3 +589,17 @@ test('nicknames: customers see the name they know (bill, tips, receipt); records
   assert.equal(ctx.store.get('tabs', t.id).fields.waiterName, 'Efua Waiter');
   assert.equal(ok(await ctx.call('GET', '/api/ops/waiters', { who: ctx.F1 }), 'finance').waiters[0].name, 'Efua Waiter');
 });
+
+test('a drink can have a photo uploaded through the site; a link to another site is refused; staff see it', async () => {
+  const ctx = setup();
+  const url = 'https://res.cloudinary.com/qyanrba2/image/upload/v1/drinks/beer.webp';
+  ok(await ctx.call('POST', '/api/ops/products', { who: ctx.F1, body: { id: 'beer', name: 'Club beer', category: 'Beer', unit: 'bottle', pricePesewas: 2500, costPesewas: 1000, photo: url } }), 'photo saved');
+  assert.equal(ctx.store.get('menu_items', 'beer').fields.photo, url);
+  const bad = await ctx.call('POST', '/api/ops/products', { who: ctx.F1, body: { id: 'beer', name: 'Club beer', category: 'Beer', unit: 'bottle', pricePesewas: 2500, costPesewas: 1000, photo: 'https://evil.example/x.png' } });
+  assert.equal(bad.status, 400);
+  // Saving without touching the photo keeps it.
+  ok(await ctx.call('POST', '/api/ops/products', { who: ctx.F1, body: { id: 'beer', name: 'Club beer', category: 'Beer', unit: 'bottle', pricePesewas: 2600, costPesewas: 1000 } }), 'price only');
+  assert.equal(ctx.store.get('menu_items', 'beer').fields.photo, url);
+  const seen = ok(await ctx.call('GET', '/api/ops/products', { who: ctx.W1 }), 'waiter list').products.find(p => p.id === 'beer');
+  assert.equal(seen.photo, url);
+});

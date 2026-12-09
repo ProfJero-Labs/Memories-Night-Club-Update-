@@ -6,7 +6,7 @@
 // pages/bar.js; both follow the bar picked there.
 import { $, $$, esc } from '../app.js';
 import { requireStaff, sapi } from '../staff.js';
-import { sheet, say, st, every, bottomNav, busy, ghsIn, moneyField, money, when, ask } from '../lib/ops-ui.js';
+import { sheet, say, st, every, bottomNav, busy, ghsIn, moneyField, money, when, ask, beep } from '../lib/ops-ui.js';
 import { drinkPicker, paySheet, handInCash, tipSheet, tipSaid } from '../lib/sell.js';
 import { accountsView } from '../lib/ops-views.js';
 import { qrSvg } from '../ticket-art.js';
@@ -104,7 +104,7 @@ function ticketActs(r) {
   // Paid quick sales can't be cancelled by the bar (only a manager): no "Can't make it" for them.
   const cant = r.quick && !['superAdmin', 'manager'].includes(user.role) ? '' : `<button type="button" data-a="cant_make" data-r="${esc(r.id)}">Can’t make it</button>`;
   const step = r.status === 'waiting' ? `<button type="button" data-a="preparing" data-r="${esc(r.id)}">Start</button>` : r.status === 'preparing' ? `<button type="button" data-a="ready" data-r="${esc(r.id)}">Ready</button>` : '';
-  return `<button class="big step" ${hand}>Handed to ${first(r)}</button>${step || cant ? `<div class="more">${step}${cant}</div>` : ''}`;
+  return `<button class="big step ok" ${hand}><span aria-hidden="true">✓</span> Handed to ${first(r)}</button>${step || cant ? `<div class="more">${step}${cant}</div>` : ''}`;
 }
 async function rounds() {
   const d = await sapi(`/api/ops/bar/rounds?stationId=${encodeURIComponent(station)}`);
@@ -136,8 +136,18 @@ async function rounds() {
 async function act(roundId, action) {
   let reason;
   if (action === 'cant_make') { reason = await ask({ title: 'Can’t make it', label: 'Why? The waiter sees this.', quick: ['Finished', 'Bottle broke', 'Ice finished', 'Wrong order'], send: 'Tell the waiter', danger: true }); if (reason === null) return; }
-  try { await sapi('/api/ops/bar/round', { method: 'POST', body: { roundId, action, reason } }); top(action === 'hand' ? 'Handed over. It’s in the waiter’s drinks now.' : action === 'confirm_taken' ? 'Confirmed. It’s in the waiter’s drinks now, out of the bar’s stock.' : action === 'not_taken' ? 'Back on the bar’s list. Tell the waiter.' : action === 'confirm_return' ? 'Taken back into the bar’s stock.' : action === 'cant_make' ? 'The waiter has been told.' : ''); rounds(); }
+  try { await sapi('/api/ops/bar/round', { method: 'POST', body: { roundId, action, reason } }); if (action === 'hand') { handedUndo(roundId); rounds(); return; } top(action === 'unhand' ? 'Undone. The ticket is back on the list.' : action === 'confirm_taken' ? 'Confirmed. It’s in the waiter’s drinks now, out of the bar’s stock.' : action === 'not_taken' ? 'Back on the bar’s list. Tell the waiter.' : action === 'confirm_return' ? 'Taken back into the bar’s stock.' : action === 'cant_make' ? 'The waiter has been told.' : ''); rounds(); }
   catch (e) { top(e.message, 'bad'); }
+}
+
+// Handed the wrong ticket? A big Undo stays up for 2 minutes (the server allows the same).
+let undoT;
+function handedUndo(roundId) {
+  clearTimeout(undoT);
+  $('#msgTop').innerHTML = '<div class="say good undo-bar" role="status"><span><b>Handed over ✓</b>It’s in the waiter’s drinks now.</span><button type="button" class="mid red" id="unhand">↩ Undo</button></div>';
+  beep('good');
+  $('#unhand').onclick = e => { e.stopPropagation(); clearTimeout(undoT); act(roundId, 'unhand'); };
+  undoT = setTimeout(() => { if ($('#unhand')) $('#msgTop').innerHTML = ''; }, 120e3);
 }
 
 // ── Sell: a quick sale over the counter. Nothing else on this screen. ──

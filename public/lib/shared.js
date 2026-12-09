@@ -186,3 +186,14 @@ export function drinkMatch(query, ...fields) {
   }
   return score;
 }
+
+// A picture for every drink, for staff and customers who pick by sight: the drink's own photo when
+// finance uploaded one, otherwise a symbol from its name or group.
+const DRINK_ICONS = [
+  [/water/i, '💧'], [/champagne|moet|moët|prosecco|sparkling|ace of spades|belaire/i, '🍾'], [/wine|rosé|rose\b/i, '🍷'],
+  [/cocktail|mojito|margarita|daiquiri|martini/i, '🍸'], [/shot|tequila|whisk|hennessy|cognac|vodka|gin\b|rum\b|jameson|spirit|bottle service|brandy|liquor/i, '🥃'],
+  [/beer|lager|stout|guinness|star\b|club\b|heineken|origin|malt\b/i, '🍺'], [/soft|coke|cola|fanta|sprite|juice|energy|red bull|soda|ready to drink/i, '🥤'],
+  [/shisha|hookah/i, '💨'], [/food|chicken|fries|kebab|wings|meat|rice/i, '🍗'],
+];
+export const drinkIcon = (name = '', category = '') => (DRINK_ICONS.find(([re]) => re.test(name)) || DRINK_ICONS.find(([re]) => re.test(category)) || [0, '🍹'])[1];
+export const drinkPic = p => (p?.photo ? `<img class="dpic" src="${esc(p.photo)}" alt="" loading="lazy" width="56" height="56">` : `<span class="dpic" aria-hidden="true">${drinkIcon(p?.name, p?.category)}</span>`);
