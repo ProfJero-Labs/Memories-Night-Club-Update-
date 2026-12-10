@@ -26,7 +26,7 @@ export const MATRIX = [
   ['GET', '/api/admin/sms/balance', MONEY],
   ['GET', '/api/admin/me', ALL],
   ['GET', '/api/admin/overview', TICKET_MONEY],
-  ['GET', '/api/admin/events', TICKET_MONEY],
+  ['GET', '/api/admin/events', [...TICKET_MONEY, 'media']], // Media lists the nights it adds and edits
   ['GET', '/api/admin/events/e1', CMS],
   ['POST', '/api/admin/events', CMS, { name: 'N', date: '2099-01-01T22:00:00Z' }],
   ['DELETE', '/api/admin/events/e1', SUPER],
@@ -47,8 +47,8 @@ export const MATRIX = [
   ['GET', '/api/admin/refunds', MONEY],
   ['POST', '/api/admin/refunds/mark', MONEY, { source: 'checkout', id: 'x', note: 'n' }],
   ['POST', '/api/admin/installments/resend-sms', MONEY, { planId: 'MEM-AB1234' }],
-  ['GET', '/api/admin/settings', SUPER],
-  ['POST', '/api/admin/settings', SUPER, { venue: 'x' }],
+  ['GET', '/api/admin/settings', CMS], // Media runs the website, its look included
+  ['POST', '/api/admin/settings', CMS, { venue: 'x' }],
   ['GET', '/api/admin/organisers', CMS],
   ['GET', '/api/admin/staff', SUPER],
   ['POST', '/api/admin/set-role', SUPER, { email: 'a@b.c', role: 'doorStaff' }],

@@ -7,6 +7,7 @@ import { requireRole, ADMIN, CMS, TICKET_MONEY, MONEY, STAFF_ROLES, uidOf, forge
 import { sendSms, sendEmail, siteUrl } from './lib/notify.js';
 import { ledgerRefund } from './ops/ledger.js';
 import { getSettings, DEFAULT_SETTINGS, SETTINGS_FIELDS, isOver, autoStyleFor } from './public.js';
+import { cleanTheme } from '../../public/lib/theme.js';
 import { openRaffleForEvent, raffleSpotWrites } from './raffle.js';
 import { balanceMessage } from './checkout.js';
 import { counterRefunds } from './bar.js';
@@ -117,8 +118,11 @@ export async function adminOverview(env, user) {
 }
 
 // ── Nights ──
+// The list of nights: the Event manager reads it for ticket money, Media for the Nights page it
+// adds and edits nights from. (Media was left out in Oct 2026, so its Nights page said Forbidden.)
+const NIGHT_LISTERS = [...new Set([...TICKET_MONEY, ...CMS])];
 export async function listEvents(env, user) {
-  if (!requireRole(user, TICKET_MONEY)) return FORBIDDEN;
+  if (!requireRole(user, NIGHT_LISTERS)) return FORBIDDEN;
   const events = (await listDocs(env, 'events')).map(x => ({ id: x.id, ...x.fields })).sort((a, b) => new Date(b.date) - new Date(a.date));
   return { events };
 }
@@ -390,8 +394,10 @@ export async function resendInstallmentSms(env, b, user) {
 }
 
 // ── Settings ──
+// Media runs the website (owner, Dec 2026), so Media and the admin both edit these, including the
+// look. Payment settings live in their own document (settings/commercial) and stay the admin's.
 export async function updateSettings(env, b, user) {
-  if (!requireRole(user, ADMIN)) return FORBIDDEN;
+  if (!requireRole(user, CMS)) return FORBIDDEN;
   const cur = await getSettings(env);
   const data = {};
   for (const [k, max] of Object.entries(SETTINGS_FIELDS)) if (b?.[k] !== undefined) data[k] = clean(b[k], max);
@@ -402,6 +408,11 @@ export async function updateSettings(env, b, user) {
     const lines = (Array.isArray(b.defaultLines) ? b.defaultLines : []).map(l => clean(l, 48)).filter(Boolean);
     if (lines.length > 12) return { error: 'Keep it to 12 lines or fewer.' };
     data.defaultLines = lines;
+  }
+  if (b?.theme !== undefined) {
+    const t = cleanTheme(b.theme);
+    if (t.error) return { error: t.error };
+    data.theme = t.theme;
   }
   if (b?.closedDates !== undefined) data.closedDates = (Array.isArray(b.closedDates) ? b.closedDates : []).filter(d => /^\d{4}-\d{2}-\d{2}$/.test(d)).slice(0, 200);
   const next = { ...DEFAULT_SETTINGS, ...cur, ...data, updatedAt: now() };

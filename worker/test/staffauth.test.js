@@ -202,7 +202,8 @@ test('Media: the Human manager adds them (on payroll); they run the website and 
   const night = await call(ctx.env, 'POST', '/api/admin/events', { ...asMedia, body: { name: 'Media Night', date: '2099-03-01T22:00:00Z' } });
   assert.equal(night.status, 200, night.data.error);
   assert.equal((await call(ctx.env, 'POST', '/api/admin/events', { claims: { role: 'eventManager' }, body: { name: 'X', date: '2099-03-02T22:00:00Z' } })).status, 403, 'the Event manager no longer edits the website');
-  assert.equal((await call(ctx.env, 'POST', '/api/admin/settings', { ...asMedia, body: { venue: 'x' } })).status, 403, 'site settings stay the administrator’s');
+  assert.equal((await call(ctx.env, 'GET', '/api/admin/events', asMedia)).status, 200, 'Media sees the list of nights it adds and edits');
+  assert.equal((await call(ctx.env, 'POST', '/api/admin/settings', { ...asMedia, body: { venue: 'x' } })).status, 200, 'Media runs the site settings and the look');
   assert.equal((await call(ctx.env, 'GET', '/api/admin/overview', asMedia)).status, 403, 'ticket money is the Event manager’s');
   assert.equal((await call(ctx.env, 'POST', '/api/checkin', { ...asMedia, body: { token: 'x' } })).status, 403, 'not the door');
   const pay = await call(ctx.env, 'POST', '/api/ops/pay/details', { ...HR, body: { uid: r.data.uid, salaryPesewas: 200000 } });

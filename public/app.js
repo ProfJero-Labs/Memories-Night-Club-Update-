@@ -10,6 +10,7 @@ export const $$ = (s, el = document) => [...el.querySelectorAll(s)];
 // Who built the platform: shown in the site footer, on every staff screen and on every ticket.
 export const CREDIT = 'Platform designed & built by EvolveIT';
 import { esc } from './lib/shared.js';
+import { applyTheme } from './lib/theme.js';
 export { esc, normalizePhone, pes, formatAccra, accraDayKey, nightKey, BITS_ACK_TEXT, promoDiscount, promoText, pickPromo } from './lib/shared.js';
 export const money = p => { const n = Number(p || 0); return `GHS ${(n / 100).toLocaleString('en-GH', { minimumFractionDigits: n % 100 ? 2 : 0, maximumFractionDigits: 2 })}`; };
 // A bill linked to a table booking: the table's price is its minimum spend. Shows what's added when
@@ -130,7 +131,14 @@ export const mapLink = s => s.mapUrl || `https://www.google.com/maps/search/?api
 
 const WA_ICON = '<svg viewBox="0 0 24 24" aria-hidden="true" fill="currentColor"><path d="M12 2a10 10 0 0 0-8.6 15.1L2 22l5-1.3A10 10 0 1 0 12 2Zm0 18.2c-1.5 0-3-.4-4.2-1.2l-.3-.2-3 .8.8-2.9-.2-.3A8.2 8.2 0 1 1 12 20.2Zm4.5-6.1c-.2-.1-1.5-.7-1.7-.8-.2-.1-.4-.1-.6.1l-.8 1c-.1.2-.3.2-.5.1a6.7 6.7 0 0 1-3.3-2.9c-.3-.4.2-.4.7-1.3.1-.2 0-.3 0-.4l-.8-1.8c-.2-.5-.4-.4-.6-.4h-.5a1 1 0 0 0-.7.3 3 3 0 0 0-.9 2.2 5.2 5.2 0 0 0 1.1 2.8 12 12 0 0 0 4.6 4c1.7.7 2.4.8 3.2.6.5-.1 1.5-.6 1.7-1.2.2-.6.2-1.1.2-1.2-.1-.1-.3-.2-.5-.3Z"/></svg>';
 
+// The website look Media sets (Site settings → Look). The last one seen is kept on the phone so
+// the next page opens in it straight away, then the saved one is applied once settings arrive.
+const THEME_KEY = 'mem-theme';
+const cachedTheme = () => { try { return JSON.parse(localStorage.getItem(THEME_KEY) || 'null'); } catch { return null; } };
+
 export async function chrome(active = '') {
+  const early = cachedTheme();
+  if (early) applyTheme(early);
   const head = document.createElement('header');
   head.className = 'site-head';
   head.innerHTML = `<div class="wrap"><a class="logo" href="index.html" aria-label="Memories — home"><img src="assets/logo-sm.webp" alt="Memories" width="93" height="22"></a>
@@ -140,6 +148,7 @@ export async function chrome(active = '') {
   foot.className = 'site-foot';
   document.body.append(foot);
   const s = await getSettings();
+  if (s?.venue !== undefined) { applyTheme(s.theme || null); try { s.theme ? localStorage.setItem(THEME_KEY, JSON.stringify(s.theme)) : localStorage.removeItem(THEME_KEY); } catch { /* private mode */ } }
   if (s.whatsapp) $('#waSlot').outerHTML = `<a class="wa" href="${waLink(s.whatsapp)}" target="_blank" rel="noopener" aria-label="WhatsApp us">${WA_ICON}<span>WhatsApp</span></a>`;
   const items = [
     `<li><a href="${esc(mapLink(s))}" target="_blank" rel="noopener">${esc(s.venue || 'SamRit Hotel, Cape Coast')} ↗</a></li>`,
