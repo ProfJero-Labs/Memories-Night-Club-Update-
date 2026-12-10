@@ -9,6 +9,7 @@ import * as OV from './lib/ops-views.js';
 import { staffView } from './lib/staff-view.js';
 import { backBar, bindBackBar, goBack } from './lib/ops-ui.js';
 import { uploadImage } from './firebase.js';
+import { THEME_DEFAULTS, HEADING_FONTS, BODY_FONTS, CORNER_LABELS, cleanTheme, applyTheme } from './lib/theme.js';
 
 // The control room is the administrator's (everything technical), Media's (the website and the
 // nights: tickets, promos, draws, guest lists, event requests) and the Event manager's (ticket
@@ -26,7 +27,7 @@ const TABS = [
   ['today', 'Today’s sales', REPORTS], ['closing', 'Close the night', [...BOSS, 'eventManager']], ['approvals', 'Approvals', [...REPORTS, 'eventManager']], ['eod', 'End-of-day reports', MONEY],
   ['products', 'Drinks & prices', REPORTS], ['stock', 'Stock', REPORTS],
   ['overview', 'Tickets & nights', TICKET_MONEY], ['nights', 'Nights', CMS], ['payments', 'Payments', TICKET_MONEY], ['bookings', 'Orders', TICKET_MONEY], ['requests', 'Event requests', CMS],
-  ['system', 'System', ADMIN], ['members', 'Members', MEMBERS], ['attendance', 'Attendance', MEMBERS], ['bits', 'Pay in bits', MONEY], ['refunds', 'Refunds', MONEY], ['counter', 'Bar orders', ADMIN], ['bar', 'Table bottles', CMS], ['settings', 'Site settings', ADMIN], ['momophone', 'MoMo phone', ADMIN], ['payrules', 'Payment settings', ADMIN], ['invites', 'Invitations', INVITERS], ['staff', can(['eventManager']) ? 'Organisers' : 'Staff', ['superAdmin', 'eventManager']],
+  ['system', 'System', ADMIN], ['members', 'Members', MEMBERS], ['attendance', 'Attendance', MEMBERS], ['bits', 'Pay in bits', MONEY], ['refunds', 'Refunds', MONEY], ['counter', 'Bar orders', ADMIN], ['bar', 'Table bottles', CMS], ['settings', 'Site settings', CMS], ['momophone', 'MoMo phone', ADMIN], ['payrules', 'Payment settings', ADMIN], ['invites', 'Invitations', INVITERS], ['staff', can(['eventManager']) ? 'Organisers' : 'Staff', ['superAdmin', 'eventManager']],
 ].filter(t => can(t[2]));
 // Five places, not ten: related tabs sit together behind one button, with their own row underneath.
 const GROUPS = [['tonight', can(CMS) ? 'Tonight' : 'Tickets', ['today', 'overview', 'closing', 'approvals', 'system']], ['nights', 'Nights', ['nights', 'requests', 'invites']], ['money', 'Money', ['eod', 'payments', 'bookings', 'bits', 'refunds']], ['people', 'People', ['staff', 'members', 'attendance']], ['setup', 'Setup', ['products', 'stock', 'counter', 'bar', 'settings', 'momophone', 'payrules']]]
@@ -831,7 +832,9 @@ async function settings() {
     ${videoField('sVid', 'Homepage video (optional)', 'MP4 or WebM, up to 60 MB; a short silent loop. Plays behind the homepage hero when the next night has no video of its own.', s.heroVideo)}
     <div class="grid2"><div class="sfield"><label for="s-lines">Default lines (one per line)</label><textarea id="s-lines" style="min-height:160px">${esc((s.defaultLines || []).join('\n'))}</textarea><span class="hint">Used for any night without its own lines.</span></div>
       <div class="sfield"><label for="s-closed">Closed dates (YYYY-MM-DD, one per line)</label><textarea id="s-closed" style="min-height:160px">${esc((s.closedDates || []).join('\n'))}</textarea><span class="hint">Shown as closed on the calendar; can’t be requested.</span></div></div>
+    ${lookFields(s.theme)}
     <div><button class="sbtn red" type="submit">Save settings</button></div><div id="sMsg"></div></form>`;
+  bindLook();
   let hero = s.heroImage || '', heroVideo = s.heroVideo || '';
   bindVideo('sVid', $('#sMsg'), url => { heroVideo = url; });
   $('#heroF').onchange = async ev => { const file = ev.target.files[0]; if (!file) return; try { hero = await uploadImage(await compressImage(file, 2000), 'hero.webp'); $('#heroT').style.backgroundImage = `url('${hero}')`; } catch (err) { flash($('#sMsg'), err.message, true); } };
@@ -839,8 +842,63 @@ async function settings() {
     ev.preventDefault();
     const body = Object.fromEntries(['venue', 'address', 'nightsLine', 'doorsLine', 'phone', 'whatsapp', 'email', 'instagram', 'facebook', 'tiktok', 'mapUrl'].map(k => [k, val(`#s-${k}`)]));
     body.heroImage = hero; body.heroVideo = heroVideo; body.defaultLines = $('#s-lines').value.split('\n').map(x => x.trim().toUpperCase()).filter(Boolean); body.closedDates = $('#s-closed').value.split(/\s+/).filter(Boolean);
+    const look = readLook();
+    if (look.error) return flash($('#sMsg'), look.error, true);
+    body.theme = look.theme;
     try { await sapi('/api/admin/settings', { method: 'POST', body }); flash($('#sMsg'), 'Saved. Live on the site now.'); } catch (err) { flash($('#sMsg'), err.message, true); }
   };
+}
+
+// ── The website's look (Media, Dec 2026): colours, fonts, corners, grain; a live preview; a reset.
+// The Worker checks it again (public/lib/theme.js) so nothing unreadable or unsafe is saved.
+const LOOK_COLOURS = [['background', 'Background'], ['text', 'Text'], ['accent', 'Main colour (buttons, marks)'], ['highlight', 'Highlight (tags, focus ring)']];
+// The original look as the site's own stylesheet has it: the preview starts from this.
+const LOOK_BASE = { '--ink': '#0d0a09', '--paper': '#f3ead9', '--muted': '#a89e8f', '--line-2': 'rgba(243, 234, 217, .28)', '--crimson-btn': '#b8114a', '--crimson-text': '#e84a79', '--mustard': '#c4841c', '--display': "'Anton', 'Impact', sans-serif", '--sans': "'Archivo', system-ui, sans-serif", '--radius': '0px' };
+function lookFields(theme) {
+  const t = { ...THEME_DEFAULTS, ...(theme || {}) };
+  const opt = (list, cur) => list.map(([n]) => `<option${n === cur ? ' selected' : ''}>${esc(n)}</option>`).join('');
+  const btn = 'padding:14px 20px;font:700 13px/1 var(--sans);letter-spacing:.14em;text-transform:uppercase;border-radius:var(--radius)';
+  return `<fieldset class="card" id="lookBox" style="margin:0"><legend><strong>Look of the website</strong></legend>
+    <p class="muted" style="margin:0">Colours, fonts and buttons on the public website. The preview changes as you pick; Save puts it live.</p>
+    <div class="grid2">${LOOK_COLOURS.map(([k, label]) => `<div class="sfield"><label for="lk-${k}">${label}</label><input id="lk-${k}" type="color" value="${esc(t[k])}" style="padding:4px;min-height:48px"></div>`).join('')}
+      <div class="sfield"><label for="lk-headingFont">Heading font</label><select id="lk-headingFont">${opt(HEADING_FONTS, t.headingFont)}</select></div>
+      <div class="sfield"><label for="lk-bodyFont">Text font</label><select id="lk-bodyFont">${opt(BODY_FONTS, t.bodyFont)}</select></div>
+      <div class="sfield"><label for="lk-corners">Button corners</label><select id="lk-corners">${CORNER_LABELS.map(([k, l]) => `<option value="${k}"${k === t.corners ? ' selected' : ''}>${l}</option>`).join('')}</select></div>
+      <div class="sfield"><label for="lk-grain">Film grain over the page</label><select id="lk-grain"><option value="on"${t.grain ? ' selected' : ''}>On</option><option value="off"${t.grain ? '' : ' selected'}>Off</option></select></div></div>
+    <div id="lookPrev" aria-label="Preview of the website look" style="background:var(--ink);color:var(--paper);padding:22px;border:1px solid var(--line-2);display:grid;gap:12px">
+      <div style="font:400 34px/1 var(--display);text-transform:uppercase;letter-spacing:.02em">Friday Night</div>
+      <div style="font:400 15px/1.5 var(--sans)">Doors 10PM · tables and bottles on the night.</div>
+      <div style="font:400 13px var(--sans);color:var(--muted)">Smaller grey text looks like this.</div>
+      <div style="display:flex;gap:10px;flex-wrap:wrap;align-items:center">
+        <span style="background:var(--crimson-btn);color:#fff;${btn}">Get tickets</span>
+        <span style="border:2px solid var(--paper);color:var(--paper);${btn}">Tables</span>
+        <span style="color:var(--crimson-text);font:700 13px var(--sans)">Selling fast</span>
+        <span style="background:var(--mustard);color:#000;padding:4px 8px;font:700 11px var(--sans);text-transform:uppercase">VIP</span></div></div>
+    <div id="lookWarn" class="hint" aria-live="polite"></div>
+    <div><button type="button" class="sbtn ghost" id="lookReset">Back to the club’s original look</button></div></fieldset>`;
+}
+function readLook() {
+  const v = Object.fromEntries(LOOK_COLOURS.map(([k]) => [k, $(`#lk-${k}`).value.toLowerCase()]));
+  Object.assign(v, { headingFont: $('#lk-headingFont').value, bodyFont: $('#lk-bodyFont').value, corners: $('#lk-corners').value, grain: $('#lk-grain').value === 'on' });
+  return Object.keys(THEME_DEFAULTS).every(k => v[k] === THEME_DEFAULTS[k]) ? { theme: null } : cleanTheme(v);
+}
+function bindLook() {
+  const prev = $('#lookPrev');
+  const draw = () => {
+    const r = readLook();
+    $('#lookWarn').textContent = r.error || '';
+    $('#lookWarn').style.color = r.error ? '#ff8a8a' : '';
+    if (r.error) return;
+    applyTheme(r.theme, prev);
+    for (const [k, val] of Object.entries(LOOK_BASE)) if (!prev.style.getPropertyValue(k)) prev.style.setProperty(k, val);
+  };
+  $$('#lookBox input, #lookBox select').forEach(el => { el.oninput = draw; el.onchange = draw; });
+  $('#lookReset').onclick = () => {
+    for (const [k] of LOOK_COLOURS) $(`#lk-${k}`).value = THEME_DEFAULTS[k];
+    $('#lk-headingFont').value = THEME_DEFAULTS.headingFont; $('#lk-bodyFont').value = THEME_DEFAULTS.bodyFont; $('#lk-corners').value = THEME_DEFAULTS.corners; $('#lk-grain').value = 'on';
+    draw(); flash($('#sMsg'), 'Original look picked. Save to put it back on the site.');
+  };
+  draw();
 }
 
 // ── Staff ──

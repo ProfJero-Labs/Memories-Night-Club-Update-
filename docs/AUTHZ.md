@@ -123,8 +123,9 @@ removal applies at once. Each row is covered by `worker/test/staffauth.test.js` 
 
 | Area | Who | Routes |
 |---|---|---|
-| The website and the nights: nights, tickets, promos, draws, comps, event requests, bottles sold online, uploads | System admin, Media (bar station setup: system admin only) | `/api/admin/events…`, `/ticket-types`, `/table-packages`, `/bottles`, `/comps`, `/raffles`, `/requests`, `/promos`, `/bar/setup`; Storage uploads |
-| Site settings, system health | System admin | `/api/admin/settings`, `/api/admin/system` |
+| The website and the nights (Media also reads the list of nights): nights, tickets, promos, draws, comps, event requests, bottles sold online, uploads | System admin, Media (bar station setup: system admin only) | `/api/admin/events…`, `/ticket-types`, `/table-packages`, `/bottles`, `/comps`, `/raffles`, `/requests`, `/promos`, `/bar/setup`; Storage uploads |
+| Site settings and the website's look (colours, fonts, corners, grain) | System admin, Media | `/api/admin/settings` |
+| System health | System admin | `/api/admin/system` |
 | Ticket money (read) | System admin, events manager (not the director) | `/api/admin/overview`, `/orders`, `/payments`, `/events` (list), `/settlements` (list) |
 | Money: refunds, pay in bits, SMS, members, attendance, organiser settlements | System admin (not the director: the ticket side) | `/api/admin/refunds…`, `/installments…`, `/sms…`, `/members…`, `/attendance`, `/settlements` |
 | The night: sales, tables, approvals, closing, drinks & prices, stock, staff | System admin, director, manager (finance for reports and stock) | `/api/ops/*`, `/api/admin/people*` |
