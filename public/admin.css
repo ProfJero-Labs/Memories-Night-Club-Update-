@@ -30,6 +30,14 @@ body.staff::before { display: none; }
 .kpis b { display: block; font: 400 34px/1 var(--display); margin-top: 6px; }
 .kpis span { font: 700 11px var(--sans); letter-spacing: .16em; text-transform: uppercase; color: var(--muted); }
 .tbl-wrap { overflow-x: auto; border: 1px solid var(--line); }
+/* Short label → figure lists (entries and organiser earnings): stay two columns on a phone. */
+.kv { display: grid; border: 1px solid var(--line-2); }
+.kv > div { display: flex; justify-content: space-between; align-items: baseline; gap: 12px; padding: 9px 12px; border-bottom: 1px solid var(--line); font-size: 15px; }
+.kv > div:last-child { border-bottom: 0; }
+.kv > div > span:last-child { text-align: right; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.kv small { display: block; color: var(--muted); font-size: 12px; }
+.kv .kv-total { background: var(--ink-2); font-weight: 700; }
+.kv-h { font: 700 12px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); margin: 4px 0 6px; }
 table.tbl { width: 100%; border-collapse: collapse; font-size: 14px; }
 .tbl th { text-align: left; font: 700 11px var(--sans); letter-spacing: .14em; text-transform: uppercase; color: var(--muted); padding: 10px 12px; border-bottom: 1px solid var(--line-2); background: var(--ink-2); white-space: nowrap; }
 .tbl td { padding: 10px 12px; border-bottom: 1px solid var(--line); vertical-align: middle; }

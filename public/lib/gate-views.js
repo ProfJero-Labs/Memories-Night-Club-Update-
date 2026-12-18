@@ -6,6 +6,7 @@ import { $, $$, esc, money } from '../app.js';
 import { sheet, say, busy, ask, when } from './ops-ui.js';
 import { qrSvg } from '../ticket-art.js';
 import { handInCash } from './sell.js';
+import { entriesTable } from './organiser-views.js';
 
 const night = () => $('#ev')?.value || '';
 const chooseFirst = '<div class="empty-box"><b>Choose the night</b>Pick tonight’s night at the top first.</div>';
@@ -185,5 +186,7 @@ export async function countsView(el, sapi) {
     <div class="hero-row"><div class="hero"><span>Gate cash</span><b>${money(c.gate.cashPesewas)}</b></div><div class="hero"><span>Gate MoMo</span><b>${money(c.gate.momoPesewas)}</b></div></div>
     <div class="hero-row"><div class="hero"><span>Tables arrived</span><b>${c.tables.arrived} / ${c.tables.booked}</b></div><div class="hero"><span>Free passes in</span><b>${c.comps.in} / ${c.comps.issued}</b></div></div>
     <div class="hero"><span>Members in</span><b>${c.members}</b></div>
+    ${c.entries ? entriesTable(c.entries) : ''}
     <p class="muted" style="margin:0">Want to check someone? Use Check: their number shows if they paid, are a member or have a table. Anyone not in the system is reported to the Manager.</p>`;
 }
+

@@ -13,6 +13,7 @@ import { balanceMessage } from './checkout.js';
 import { counterRefunds } from './bar.js';
 import { ensureStaffMember, suspendStaffMember } from './members.js';
 import { bizDate } from './ops/common.js';
+import { nightEntries, nightEarnings } from './entries.js';
 
 
 const FORBIDDEN = { error: 'Forbidden.', status: 403 };
@@ -531,6 +532,9 @@ export async function organiserOverview(env, user) {
     for (const o of ticketOrders) byType[o.fields.ticketTypeName || 'Ticket'] = (byType[o.fields.ticketTypeName || 'Ticket'] || 0) + Number(o.fields.quantity || 0);
     const active = plans.filter(p => p.fields.status === 'active');
     const r = raffles.find(x => x.fields.enabled === true) || raffles[0];
+    // Every entry (paid or not) and what the organiser earns under their deal.
+    const { counts, records } = await nightEntries(env, e, { withMembers: false });
+    const earnings = await nightEarnings(env, e, records);
     results.push({
       eventId: e.id, eventName: e.fields.name, date: e.fields.date, visibility: e.fields.visibility, active: e.fields.active !== false,
       ticketsSold: ticketOrders.reduce((s, o) => s + Number(o.fields.quantity || 0), 0), ticketsSoldByType: byType,
@@ -539,6 +543,7 @@ export async function organiserOverview(env, user) {
       moneyOwingPesewas: active.reduce((s, p) => s + Math.max(0, Number(p.fields.totalPesewas || 0) - Number(p.fields.paidPesewas || 0)), 0),
       partialOrdersCount: active.length,
       checkins: checkins.filter(c => !c.fields.undoneAt).reduce((s, c) => s + Number(c.fields.admits || 1), 0),
+      entries: counts, earnings,
       raffle: r ? { prize: r.fields.prize, cap: Number(r.fields.cap) > 0 ? Number(r.fields.cap) : 20, spotsTaken: Number(r.fields.spotsTaken || 0), status: r.fields.status, winner: r.fields.status === 'drawn' ? { name: r.fields.winnerDisplayName || 'Winner', code: r.fields.winnerDisplayCode || '' } : null } : null,
     });
   }

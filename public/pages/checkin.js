@@ -2,8 +2,8 @@
 // Built for a dark room, one hand, hundreds of scans: big results, tones, no paragraphs.
 import { $, esc, params, shortDate, nightKey } from '../app.js';
 import { requireStaff, staffHeader, sapi } from '../staff.js';
-import { ask } from '../lib/ops-ui.js';
-import { savedPack, savedNights, savePack, admitOffline, undoOffline, searchOffline, sendWaiting, waitingCount } from '../lib/door-offline.js';
+import { savedPack, savedNights, savePack, admitOffline, undoOffline, searchOffline, sendWaiting, waitingCount, countOffline, uncountOffline } from '../lib/door-offline.js';
+import { ask, sheet, say, busy as busyBtn } from '../lib/ops-ui.js';
 const user = await requireStaff(['superAdmin', 'director', 'manager', 'eventManager', 'doorStaff', 'security', 'organiser']);
 staffHeader(user, 'Door');
 if (['superAdmin', 'director', 'manager', 'eventManager'].includes(user.role)) $('#adminLink').hidden = false;
@@ -327,3 +327,60 @@ $('#mManual').onclick = async () => {
 $('#mCancel').onclick = () => { $('#mCode').hidden = true; $('#mPhone').hidden = false; $('#mNum').focus(); };
 // Organisers run their own nights' doors, not the club's staff list.
 if (user.role === 'organiser') $('#memberGate').hidden = true;
+
+// ── Let in with no ticket: everyone through the door is counted, paid or not ──
+// Guest list, the organiser's guests, artists and crew, and people with a ticket the organiser sold
+// outside the system. One tap and a reason; a group in one go. Club staff only: what an organiser
+// owes depends on these counts. Works with no signal (sent later, counted once).
+const REASONS = [['guestlist', 'Guest list'], ['guest', 'Organiser’s guest'], ['crew', 'Artist, DJ or crew'], ['outside', 'Ticket sold outside the system'], ['other', 'Other']];
+if (['superAdmin', 'director', 'manager', 'eventManager', 'doorStaff'].includes(user.role)) $('#letIn').hidden = false;
+function bumpIn(n) { phoneCount = Math.max(0, phoneCount + n); $('#counted').textContent = `This phone: ${phoneCount}`; $('#inCount').textContent = Math.max(0, Number($('#inCount').textContent || 0) + n); }
+$('#letIn').onclick = () => {
+  if (!night()) { show({ code: 'no_event' }); ev.focus(); return; }
+  let reason = '', count = 1;
+  const { box, close } = sheet(`<h2>Let in, no ticket</h2><p class="lead" style="margin:0">Why are they coming in?</p>
+    <div class="reasons" role="group" aria-label="Reason">${REASONS.map(([k, l]) => `<button type="button" class="row-btn" data-r="${k}" aria-pressed="false"><span class="t">${esc(l)}</span></button>`).join('')}</div>
+    <div class="sfield" id="liNoteBox" hidden><label for="liNote">Who are they?</label><input id="liNote" maxlength="120" autocomplete="off"></div>
+    <div class="stepper" aria-label="How many people"><button type="button" class="sbtn ghost" id="liMinus" aria-label="One less">−</button><b id="liCount">1</b><button type="button" class="sbtn ghost" id="liPlus" aria-label="One more">+</button><span class="foot-small">people</span></div>
+    <div id="liMsg"></div><div class="sheet-dock"><button class="big red" id="liGo" type="button" disabled>Count them in</button></div>`, { label: 'Let in, no ticket' });
+  const setCount = n => { count = Math.min(20, Math.max(1, n)); $('#liCount', box).textContent = count; };
+  $('#liMinus', box).onclick = () => setCount(count - 1);
+  $('#liPlus', box).onclick = () => setCount(count + 1);
+  box.querySelectorAll('[data-r]').forEach(b => b.onclick = () => {
+    reason = b.dataset.r;
+    box.querySelectorAll('[data-r]').forEach(x => x.setAttribute('aria-pressed', String(x === b)));
+    $('#liNoteBox', box).hidden = reason !== 'other'; if (reason === 'other') $('#liNote', box).focus();
+    $('#liGo', box).disabled = false;
+  });
+  $('#liGo', box).onclick = async () => {
+    const note = $('#liNote', box).value.trim();
+    if (reason === 'other' && !note) { say($('#liMsg', box), 'Say who they are (a few words).', 'bad'); return; }
+    const label = REASONS.find(r => r[0] === reason)[1], body = { eventId: night(), reason, count, note };
+    try {
+      if (offlineNow) throw Object.assign(new Error('offline'), { status: 0 });
+      const r = await busyBtn($('#liGo', box), () => sapi('/api/door/let-in', { method: 'POST', body, timeout: 8000 }), 'Counting…');
+      close(); counted({ count, label, entryId: r.entryId }); summary();
+    } catch (e) {
+      if (e.status !== 0) { say($('#liMsg', box), e.message, 'bad'); return; }
+      offlineNow = true; const localId = countOffline(night(), body);
+      close(); counted({ count, label, localId }); offBar();
+    }
+  };
+};
+function counted({ count, label, entryId, localId }) {
+  bumpIn(count); tone(true);
+  $('#out').innerHTML = `<div class="result ok" role="alert"><h1 class="display">${count > 1 ? `${count} people` : '1 person'} in</h1><p style="margin:0;font-size:20px">${esc(label)}</p>
+    ${localId ? '<p class="foot-small" style="margin:0">No signal: counted on this phone. It sends by itself later.</p>' : ''}
+    <button type="button" class="sbtn undo" id="liUndo">Undo · counted by mistake</button></div>`;
+  const b = $('#liUndo'), gone = setTimeout(() => b?.remove(), 120e3);
+  b.onclick = async () => {
+    b.disabled = true;
+    try {
+      if (localId) { if (!uncountOffline(localId)) { b.textContent = 'Already sent: ask the manager'; return; } offBar(); }
+      else await sapi('/api/door/let-in/undo', { method: 'POST', body: { entryId } });
+      clearTimeout(gone); bumpIn(-count);
+      $('#out').innerHTML = `<div class="result warn" role="alert"><h1 class="display">Count undone</h1><p style="margin:0">${count > 1 ? `${count} people` : '1 person'} taken off.</p></div>`;
+      if (!localId) summary();
+    } catch (e) { b.disabled = false; b.textContent = e.status === 0 ? 'No connection. Try undo again' : e.message; }
+  };
+}
