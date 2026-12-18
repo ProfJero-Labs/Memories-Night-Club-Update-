@@ -1,6 +1,6 @@
 // Outside organisers: every entry for their night (paid or not) and what they earn under their deal
-// (100% of the ticket proceeds at 150 tickets sold through the system, otherwise 90%; tickets they
-// sold outside the system owe the club its 10%). Shown on the organiser's My nights, the door's
+// (100% of the ticket proceeds at 150 tickets sold through the system, otherwise 90%; tickets sold
+// outside the system are counted as entries only). Shown on the organiser's My nights, the door's
 // Counts, and finance's Organisers screen. The figures come from the Worker (entries.js).
 import { $, $$, esc, money, shortDate } from '../app.js';
 // Every entry for the night, paid or not (the same table the organiser and finance see).
@@ -36,14 +36,12 @@ export function earningsCard(x, { forClub = false } = {}) {
       ${x.evolveitPesewas ? line('Less the platform’s part (EvolveIT)', `− ${money(x.evolveitPesewas)}`) : ''}
       ${line('Ticket proceeds', money(x.proceedsPesewas))}
       ${line(`${W.share} at ${x.ratePct}%`, money(x.sharePesewas), true)}
-      ${x.outsideTickets ? line(`${W.sold}: ${x.outsideTickets}${x.outsidePricePesewas ? ` × ${money(x.outsidePricePesewas)}` : ''}`, x.outsidePricePesewas ? money(x.outsideMoneyPesewas) : 'price not set yet') : ''}
-      ${x.outsideOwedPesewas ? line(`The club’s ${100 - x.lowPct}% of outside tickets`, `− ${money(x.outsideOwedPesewas)}`) : ''}
+      ${x.outsideTickets ? line(`${W.sold} (not part of the share)`, x.outsideTickets) : ''}
       ${line(W.earn, money(x.netPesewas), true)}
       ${line(W.paid, money(x.paidPesewas))}
       ${line(x.duePesewas >= 0 ? 'Still to be paid' : W.owe, money(Math.abs(x.duePesewas)), true)}
     </div>
-    ${x.outsidePriceMissing ? '<p class="foot-small" style="margin:0">The club hasn’t set the price for outside tickets yet, so they aren’t in the figure.</p>' : ''}
-    <p class="foot-small" style="margin:0">${x.locked ? 'These figures are final for this night.' : `Rule: ${x.target} tickets sold through the platform gets ${x.highPct}% of the ticket proceeds; below that, or tickets sold outside the system, ${x.lowPct}%. Final once the club settles the night.`} Tables and drinks are not part of it.</p>
+    <p class="foot-small" style="margin:0">${x.locked ? 'These figures are final for this night.' : `Rule: ${x.target} tickets sold through the platform gets ${x.highPct}% of the ticket proceeds; below that, ${x.lowPct}%. EvolveIT’s part comes off first. Final once the club settles the night.`} Tables and drinks are not part of it.</p>
   </div>`;
 }
 
@@ -54,7 +52,7 @@ const cedis = v => { const n = Number(String(v || '').replace(/[^\d.]/g, '')); r
 export async function organisersView(el, { sapi, sheet, say, busy }) {
   const d = await sapi('/api/admin/organiser-earnings');
   const again = () => organisersView(el, { sapi, sheet, say, busy });
-  el.innerHTML = `<h1>Organisers</h1><p class="lead" style="margin:0">Outside organisers’ nights. Selling the target (150 by default) through the platform earns them 100% of the ticket proceeds, otherwise 90%. Tickets they sold outside the system owe the club 10%.</p>
+  el.innerHTML = `<h1>Organisers</h1><p class="lead" style="margin:0">Outside organisers’ nights. Selling the target (150 by default) through the platform earns them 100% of the ticket proceeds, otherwise 90%. Tickets they sold outside the system are counted at the door but aren’t part of the money.</p>
     <div class="kv" style="margin-top:12px"><div class="kv-total"><span>Due to organisers (settled nights)</span><span>${money(d.totals.duePesewas)}</span></div><div><span>Estimated, nights not settled yet</span><span>${money(d.totals.estimatedPesewas)}</span></div></div>
     <div id="orgMsg"></div>
     ${d.nights.map((n, i) => { const x = n.earnings; return `<details class="card" style="margin:12px 0 0;padding:12px"><summary style="cursor:pointer;display:flex;flex-wrap:wrap;gap:8px;justify-content:space-between;align-items:baseline">
@@ -75,12 +73,10 @@ export async function organisersView(el, { sapi, sheet, say, busy }) {
     const { box, close } = sheet(`<h2>The deal · ${esc(n.eventName)}</h2>
       <div class="sfield"><label for="dT">Tickets to sell through the platform</label><input id="dT" inputmode="numeric" value="${x.target}"></div>
       <div class="sfield"><label for="dH">Their share when they reach it (%)</label><input id="dH" inputmode="numeric" value="${x.highPct}"></div>
-      <div class="sfield"><label for="dL">Their share otherwise (%)</label><input id="dL" inputmode="numeric" value="${x.lowPct}"><span class="hint">Also used for tickets sold outside the system: the club keeps the rest.</span></div>
-      <div class="sfield"><label for="dP">Price of a ticket sold outside the system (GHS)</label><input id="dP" inputmode="decimal" value="${x.outsidePricePesewas ? x.outsidePricePesewas / 100 : ''}"><span class="hint">To work out the club’s part of outside tickets counted at the door.</span></div>
+      <div class="sfield"><label for="dL">Their share otherwise (%)</label><input id="dL" inputmode="numeric" value="${x.lowPct}"></div>
       <div id="dMsg"></div><div class="sheet-dock"><button class="big" id="dGo">Save the deal</button></div>`, { label: 'The deal' });
     $('#dGo', box).onclick = async () => {
-      const price = $('#dP', box).value.trim() ? cedis($('#dP', box).value) : 0;
-      const deal = { target: Number($('#dT', box).value), highPct: Number($('#dH', box).value), lowPct: Number($('#dL', box).value), outsidePricePesewas: price };
+            const deal = { target: Number($('#dT', box).value), highPct: Number($('#dH', box).value), lowPct: Number($('#dL', box).value) };
       try { await busy($('#dGo', box), () => sapi('/api/admin/organiser-deal', { method: 'POST', body: { eventId: n.eventId, deal } })); close(); await again(); }
       catch (e) { say($('#dMsg', box), e.message, 'bad'); }
     };

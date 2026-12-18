@@ -10,14 +10,13 @@
 // The organiser's deal (owner's rule, 17 Dec 2026)
 // ------------------------------------------------
 // An outside organiser gets 100% of the ticket proceeds when they sell at least 150 tickets through
-// the club's system (online or at the gate). Below that, or when they sell outside the system, they
-// get 90%. Each night carries its own deal (target and the two rates) so a different deal can be
+// the club's system (online or at the gate). Below that they get 90%. Tickets they sold outside the
+// system don't count towards the 150 and aren't part of the money (the club never holds it). Each night carries its own deal (target and the two rates) so a different deal can be
 // agreed; nights without one get the defaults below.
 //   Proceeds = ticket money taken through the system, less EvolveIT's part recorded on each order.
 //   Tables are not part of it.
-//   Tickets the organiser sold outside the system are counted at the door (reason "outside"). The
-//   club never holds that money, so the club's part of it (100% − the lower rate, 10% by default)
-//   is owed by the organiser and taken off what the club pays them.
+//   Tickets the organiser sold outside the system are counted at the door (reason "outside") as
+//   entries only: the organiser owes the club nothing for them (owner's decision, 18 Dec 2026).
 // The figures are an estimate until a manager locks the night; locking keeps them as they were, so
 // a later change to the deal or a late refund never rewrites what was agreed. Payments to the
 // organiser are the existing settlements (with the night's eventId).
@@ -53,20 +52,18 @@ export function dealOf(ev) {
   const target = int(d.target, 1, 100000, DEAL_DEFAULTS.target);
   const highPct = int(d.highPct, 0, 100, DEAL_DEFAULTS.highPct);
   const lowPct = Math.min(highPct, int(d.lowPct, 0, 100, DEAL_DEFAULTS.lowPct));
-  const outsidePricePesewas = int(d.outsidePricePesewas, 0, 1e9, 0);
-  return { target, highPct, lowPct, outsidePricePesewas };
+  return { target, highPct, lowPct };
 }
 
 // Clean a deal typed in the control room (stored on the event).
 export function cleanDeal(b) {
   if (!b || typeof b !== 'object') return null;
   const n = v => (v === '' || v === null || v === undefined ? null : Number(v));
-  const t = n(b.target), hi = n(b.highPct), lo = n(b.lowPct), op = n(b.outsidePricePesewas);
+  const t = n(b.target), hi = n(b.highPct), lo = n(b.lowPct);
   if (t !== null && !(Number.isInteger(t) && t >= 1 && t <= 100000)) return { error: 'The ticket target must be a whole number, 1 or more.' };
   for (const [v, w] of [[hi, 'The full rate'], [lo, 'The lower rate']]) if (v !== null && !(Number.isInteger(v) && v >= 0 && v <= 100)) return { error: `${w} must be a whole number from 0 to 100.` };
   if (hi !== null && lo !== null && lo > hi) return { error: 'The lower rate can’t be more than the full rate.' };
-  if (op !== null && !(Number.isInteger(op) && op >= 0)) return { error: 'The outside ticket price must be 0 or more.' };
-  return { deal: { target: t ?? DEAL_DEFAULTS.target, highPct: hi ?? DEAL_DEFAULTS.highPct, lowPct: lo ?? DEAL_DEFAULTS.lowPct, outsidePricePesewas: op ?? 0 } };
+  return { deal: { target: t ?? DEAL_DEFAULTS.target, highPct: hi ?? DEAL_DEFAULTS.highPct, lowPct: lo ?? DEAL_DEFAULTS.lowPct } };
 }
 
 // ── Counting (pure: given a night's records) ──
@@ -97,7 +94,7 @@ export function countEntries({ tickets = [], orders = [], entries = [], members 
 }
 
 // What the organiser earns (pure). orders: plain field objects; outsideCount: door entries marked
-// "outside"; paidPesewas: settlements recorded for this night.
+// "outside" (shown, not counted in the money); paidPesewas: settlements recorded for this night.
 export function computeEarnings({ deal, orders = [], outsideCount = 0, paidPesewas = 0 }) {
   const d = deal || dealOf(null);
   const sold = orders.filter(o => o.status === 'confirmed' && !o.test && o.kind === 'ticket' && Number(o.amountPesewas || 0) > 0);
@@ -108,16 +105,13 @@ export function computeEarnings({ deal, orders = [], outsideCount = 0, paidPesew
   const hit = ticketsSold >= d.target;
   const ratePct = hit ? d.highPct : d.lowPct;
   const share = Math.round(proceeds * ratePct / 100);
-  const outsideMoney = outsideCount * d.outsidePricePesewas;
-  const outsideOwed = Math.round(outsideMoney * (100 - d.lowPct) / 100);
-  const net = share - outsideOwed;
+  const net = share;
   return {
-    target: d.target, highPct: d.highPct, lowPct: d.lowPct, outsidePricePesewas: d.outsidePricePesewas,
+    target: d.target, highPct: d.highPct, lowPct: d.lowPct,
     ticketsSold, ticketsToGo: Math.max(0, d.target - ticketsSold), targetMet: hit, ratePct,
     ticketMoneyPesewas: ticketMoney, evolveitPesewas: evolveit, proceedsPesewas: proceeds,
     sharePesewas: share,
-    outsideTickets: outsideCount, outsideMoneyPesewas: outsideMoney, outsideOwedPesewas: outsideOwed,
-    outsidePriceMissing: outsideCount > 0 && !d.outsidePricePesewas,
+    outsideTickets: outsideCount,
     netPesewas: net, paidPesewas, duePesewas: net - paidPesewas,
   };
 }

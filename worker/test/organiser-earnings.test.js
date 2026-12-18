@@ -1,5 +1,5 @@
 // Every entry at the door (paid or not) and what an outside organiser earns: 100% of the ticket
-// proceeds at 150 tickets sold through the system, otherwise 90%; outside tickets owe the club 10%.
+// proceeds at 150 tickets sold through the system, otherwise 90%; outside tickets are entries only, never money.
 import { test } from 'node:test';
 import assert from 'node:assert/strict';
 import { createMockEnv, idToken } from './mock-firestore.js';
@@ -35,7 +35,7 @@ function sell(store, n, { eventId = 'ev1', each = 10000, evolveitPct = 10, chann
 
 test('the deal: 150 tickets through the system = 100%, 149 = 90%; EvolveIT’s part comes off first', () => {
   const deal = dealOf({});
-  assert.deepEqual(deal, { target: 150, highPct: 100, lowPct: 90, outsidePricePesewas: 0 });
+  assert.deepEqual(deal, { target: 150, highPct: 100, lowPct: 90 });
   const orders = n => Array.from({ length: n }, () => ({ kind: 'ticket', status: 'confirmed', quantity: 1, amountPesewas: 10000, evolveitSharePesewas: 1000 }));
   const at150 = computeEarnings({ deal, orders: orders(150) });
   assert.deepEqual([at150.ticketsSold, at150.targetMet, at150.ratePct, at150.proceedsPesewas, at150.sharePesewas], [150, true, 100, 150 * 9000, 150 * 9000]);
@@ -46,21 +46,21 @@ test('the deal: 150 tickets through the system = 100%, 149 = 90%; EvolveIT’s p
   assert.equal(computeEarnings({ deal, orders: [...orders(149), ...noise] }).ticketsSold, 149);
 });
 
-test('outside tickets: the club’s 10% is owed by the organiser and taken off; payments made so far leave what’s due', () => {
-  const deal = { ...dealOf({}), outsidePricePesewas: 10000 };
-  const orders = Array.from({ length: 160 }, () => ({ kind: 'ticket', status: 'confirmed', quantity: 1, amountPesewas: 10000, evolveitSharePesewas: 0 }));
+test('outside tickets: counted, but the organiser owes the club nothing for them; payments made so far leave what’s due', () => {
+  const deal = dealOf({});
+  const orders = Array.from({ length: 160 }, () => ({ kind: 'ticket', status: 'confirmed', quantity: 1, amountPesewas: 10000, evolveitSharePesewas: 500 }));
   const e = computeEarnings({ deal, orders, outsideCount: 40, paidPesewas: 500000 });
-  assert.deepEqual([e.ratePct, e.sharePesewas, e.outsideMoneyPesewas, e.outsideOwedPesewas, e.netPesewas, e.duePesewas], [100, 1600000, 400000, 40000, 1560000, 1060000]);
-  // No outside price set yet: the count still shows, flagged, and nothing is guessed.
-  const missing = computeEarnings({ deal: dealOf({}), orders, outsideCount: 40 });
-  assert.deepEqual([missing.outsidePriceMissing, missing.outsideOwedPesewas], [true, 0]);
-  // Never used the system at all: 0 sold through it, 90% of nothing, and the organiser owes the club.
+  assert.deepEqual([e.ratePct, e.proceedsPesewas, e.sharePesewas, e.outsideTickets, e.netPesewas, e.duePesewas], [100, 160 * 9500, 160 * 9500, 40, 160 * 9500, 160 * 9500 - 500000]);
+  // Outside tickets don't count towards the 150.
+  const few = computeEarnings({ deal, orders: orders.slice(0, 100), outsideCount: 100 });
+  assert.deepEqual([few.ticketsSold, few.ratePct], [100, 90]);
+  // Never used the system: nothing earned, nothing owed.
   const none = computeEarnings({ deal, orders: [], outsideCount: 150 });
-  assert.deepEqual([none.ratePct, none.sharePesewas, none.netPesewas], [90, 0, -150000]);
+  assert.deepEqual([none.ratePct, none.sharePesewas, none.netPesewas, none.duePesewas], [90, 0, 0, 0]);
 });
 
 test('a deal typed in the control room is checked', () => {
-  assert.deepEqual(cleanDeal({ target: '', highPct: '', lowPct: '' }).deal, { target: 150, highPct: 100, lowPct: 90, outsidePricePesewas: 0 });
+  assert.deepEqual(cleanDeal({ target: '', highPct: '', lowPct: '' }).deal, { target: 150, highPct: 100, lowPct: 90 });
   assert.match(cleanDeal({ highPct: 80, lowPct: 90 }).error, /lower rate/);
   assert.match(cleanDeal({ target: 0 }).error, /target/);
   assert.match(cleanDeal({ highPct: 101 }).error, /0 to 100/);
@@ -157,7 +157,7 @@ test('finance: every organiser night with what’s due; a manager locks the figu
 
 test('the deal on a night: a manager sets it; finance, an event manager or the organiser can’t; locked nights can’t change', async () => {
   const { store, call } = setup();
-  const deal = { target: 100, highPct: 100, lowPct: 85, outsidePricePesewas: 12000 };
+  const deal = { target: 100, highPct: 100, lowPct: 85 };
   for (const who of ['fin', 'em', 'org1', 'door']) assert.equal((await call('POST', '/api/admin/organiser-deal', { who, body: { eventId: 'ev1', deal } })).status, 403, who);
   assert.match((await call('POST', '/api/admin/organiser-deal', { who: 'mgr', body: { eventId: 'ev1', deal: { highPct: 80, lowPct: 90 } } })).data.error, /lower rate/);
   ok(await call('POST', '/api/admin/organiser-deal', { who: 'mgr', body: { eventId: 'ev1', deal } }), 'manager');
