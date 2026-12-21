@@ -17,9 +17,11 @@ import { getDoc } from './firestore.js';
 //   finance      prices, stock, money, reports and the end-of-day report
 //   eventManager the Event manager: ticket money, organiser accounts, the door and gate sales,
 //                table service and discounts (the website and the nights are Media's)
-//   media        Media: the website and the nights: nights, tickets, table packages, bottles sold
-//                online, promos, draws, guest lists (comps), flyers and videos, event requests.
-//                Staff on payroll (the Human manager adds them)
+//   media        Media: the website and the nights: nights (adding, editing and deleting unsold
+//                ones), tickets, table packages, bottles sold online, promos, draws, guest lists
+//                (comps), flyers and videos, event requests, Site settings and the website's look,
+//                and outside organiser accounts (owner, Dec 2026). Never payment settings, money,
+//                the system or staff jobs. Staff on payroll (the Human manager adds them)
 //   dj, mc       entertainment: their own page (notices, team messages, pay, feedback)
 //   doorStaff    front office: tickets, entry, table bookings and arrivals, customer issues
 //   security     entry checks and incidents
@@ -41,16 +43,16 @@ export const DOOR = ['superAdmin', 'director', 'manager', 'eventManager', 'doorS
 export const STOCK = ['superAdmin', 'director', 'manager', 'finance'];         // products, prices, stock received, reviews
 export const REPORTS = ['superAdmin', 'director', 'manager', 'finance'];       // today's sales, staff reports, end of day
 export const MEMBERS = ['superAdmin', 'director', ...MANAGERS];                // members, passes and attendance
-export const STAFF_ADMIN = ['superAdmin', 'director', 'hrManager', 'eventManager']; // add, change and remove staff (see canAssign)
+export const STAFF_ADMIN = ['superAdmin', 'director', 'hrManager', 'eventManager', 'media']; // add, change and remove staff (see canAssign; Media and the Event manager: organisers only)
 export const CUSTOMER_CARE = ['superAdmin', 'director', 'manager', 'hrManager']; // customers: payments tonight, top customers, reviews
 // Who may give which role: only a super admin makes admins; directors add managers and finance; the
-// Human manager adds the staff; the Event manager adds organisers.
+// Human manager adds the staff; the Event manager and Media add outside organisers.
 export const HR_ROLES = ['manager', 'eventManager', 'doorStaff', 'security', 'barManager', 'barStaff', 'waitStaff', 'cashier', 'dj', 'mc', 'media'];
 export function canAssign(actorRole, role) {
   if (actorRole === 'superAdmin') return STAFF_ROLES.includes(role);
   if (actorRole === 'director') return STAFF_ROLES.includes(role) && role !== 'superAdmin';
   if (actorRole === 'hrManager') return HR_ROLES.includes(role);
-  if (actorRole === 'eventManager') return role === 'organiser';
+  if (actorRole === 'eventManager' || actorRole === 'media') return role === 'organiser';
   return false;
 }
 // Longer PINs for the roles that control money, stock or staff.

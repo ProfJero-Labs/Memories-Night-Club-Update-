@@ -114,6 +114,27 @@ test('managers can add floor staff but not directors or finance; directors can; 
   assert.ok(evl.data.staff.length && evl.data.staff.every(s => s.role === 'organiser'), 'the Event manager sees organisers only');
 });
 
+test('Media adds and looks after outside organisers only, and never decides who handles cash', async () => {
+  const ctx = setup();
+  const MEDIA = { claims: { role: 'media' } };
+  const org = await call(ctx.env, 'POST', '/api/admin/people/add', { ...MEDIA, body: { name: 'Outside Promo', phone: '0245550120', role: 'organiser', canCollectCash: true } });
+  assert.equal(org.status, 200, org.data.error);
+  assert.match(org.data.pin, /^\d{4}$/, 'the organiser gets a starting PIN');
+  assert.equal(ctx.store.get('users', org.data.uid).fields.canCollectCash, false, 'a cash tick from Media is ignored');
+  for (const role of ['waitStaff', 'media', 'eventManager', 'finance', 'manager', 'superAdmin']) {
+    assert.equal((await call(ctx.env, 'POST', '/api/admin/people/add', { ...MEDIA, body: { name: 'X', phone: `02455501${30 + role.length}`, role } })).status, 403, `Media can’t add a ${role}`);
+  }
+  const list = await call(ctx.env, 'GET', '/api/admin/people', MEDIA);
+  assert.equal(list.status, 200, list.data.error);
+  assert.ok(list.data.staff.length && list.data.staff.every(s => s.role === 'organiser'), 'Media sees organisers only');
+  assert.deepEqual(list.data.roles.map(r => r.id), ['organiser']);
+  assert.equal((await call(ctx.env, 'POST', '/api/admin/people/reset-pin', { ...MEDIA, body: { uid: org.data.uid } })).status, 200, 'Media can send an organiser a new PIN');
+  ctx.store.seed('users', 'w9', { name: 'Waiter Nine', phone: '0245550199', role: 'waitStaff' });
+  assert.equal((await call(ctx.env, 'POST', '/api/admin/people/remove', { ...MEDIA, body: { uid: 'w9' } })).status, 403, 'Media can’t remove staff');
+  assert.equal((await call(ctx.env, 'POST', '/api/admin/people/update', { ...MEDIA, body: { uid: org.data.uid, role: 'manager' } })).status, 403, 'Media can’t promote an organiser');
+  assert.equal((await call(ctx.env, 'POST', '/api/admin/people/remove', { ...MEDIA, body: { uid: org.data.uid } })).status, 200, 'Media can remove an organiser');
+});
+
 test('"Text PINs to everyone": staff without a PIN get one; staff with a PIN, without a phone, or above the manager are left alone', async () => {
   const ctx = setup();
   ctx.store.seed('users', 'old1', { name: 'Old Bar', phone: '0245530001', role: 'barStaff' });

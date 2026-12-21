@@ -12,7 +12,7 @@ doesn't get anyone past their role. The Firestore and Storage rules match for th
 | **Manager** | Tonight | **Night accounts**, **tickets sold tonight**, find an order, tables, cash from the staff, approvals (free drinks, discounts, write-offs), **expenses**, buying drinks, stock and counts, closing the night, **nights coming up (read only)**, members | The website, nights, settings, payroll |
 | **Human manager** | Human manager page | Staff accounts (front office, security, bar, floor, cashier, DJ, MC, **Media**), salaries, loans, payroll, notices, feedback, performance reviews, customer reviews; free drinks and discounts on the floor | Money approvals, the website |
 | **Event manager** | Control room | Ticket money (tickets sold, payments, orders), organiser accounts, discounts, the door and gate sales, serving tables like a waiter | **The website and the nights (now Media's)** |
-| **Media** | Control room → Nights | **The website and the nights**: nights, tickets and prices, table packages, bottles sold online, promotions, the prize draw, guest lists, flyers and videos, event requests | Money, settings, the door, staff |
+| **Media** | Control room → Nights | **The website and the nights**: nights (add, edit, delete one with no sales), tickets and prices, table packages, bottles sold online, promotions, the prize draw, guest lists, flyers, hero images and videos (upload and remove), event requests, invitations, Site settings and the website's look, **outside organiser accounts** (People → Organisers) | Money, payment settings, the system, the door, staff jobs |
 | **Finance officer** | Finance | To pay (what directors approved), money, expenses, budget, stock and costs, end-of-day reports and sign-off, **each waiter's night and report**; **the night's finances, Paystack settlement matching, what was received**; views the service charge settings; **the Books** (budget by code, a night's sales keyed in, the credit book, the drinks stock check, the opening balance: docs/BOOKS.md) | Approve payments (directors do) |
 | **Waiter / waitress** | My tables | Open tables (or walk-ins), send drinks, take cash or MoMo, send the bill, ask for approvals, their own report | See other waiters' money |
 | **Bar manager** | Bar (+ Accounts) | Everything a bartender does; approves the bar's stock (new stock, counts, corrections); receives waiters' and bartenders' cash and hands it to the Manager; **Night accounts**; find an order | Prices, payments, staff |
@@ -40,7 +40,7 @@ doesn't get anyone past their role. The Firestore and Storage rules match for th
 - **System admin:** anyone, including other admins.
 - **Director:** anyone except an admin.
 - **Human manager:** front office, security, **bar managers**, bartenders, waiters, cashiers, DJ, MC and **Media**. They set salaries for all of them.
-- **Event manager:** organisers only.
+- **Event manager** and **Media:** outside organisers only.
 
 ## Where it lives in the code
 
