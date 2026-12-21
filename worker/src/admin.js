@@ -171,7 +171,7 @@ export async function upsertEvent(env, b, user) {
   const organiserId = clean(b.organiserId, 128) || null;
   if (organiserId && organiserId !== existing?.fields?.organiserId) {
     const acct = await getDoc(env, 'users', organiserId);
-    if (acct?.fields?.role !== 'organiser' || acct.fields.removed === true) return { error: 'Pick an organiser from the list (give them the Organiser role under Staff first).' };
+    if (acct?.fields?.role !== 'organiser' || acct.fields.removed === true) return { error: 'Pick an organiser from the list (add them under People → Organisers first).' };
   }
   const artwork = ownImage(b.artwork, env, existing?.fields?.artwork), heroImage = ownImage(b.heroImage, env, existing?.fields?.heroImage), heroVideo = ownImage(b.heroVideo, env, existing?.fields?.heroVideo);
   if (artwork === null || heroImage === null || heroVideo === null) return { error: 'Upload images here in the control room (links to other sites aren’t allowed).' };
@@ -191,8 +191,10 @@ export async function upsertEvent(env, b, user) {
   return { eventId };
 }
 
+// Media runs the nights (owner, Dec 2026), so Media can delete one too. A night with sales still
+// can't go: switch it off instead, so no paid ticket loses its night.
 export async function deleteEvent(env, eventId, user) {
-  if (!requireRole(user, ['superAdmin'])) return FORBIDDEN;
+  if (!requireRole(user, CMS)) return FORBIDDEN;
   const sold = await queryWhere(env, 'orders', [{ field: 'eventId', value: eventId }], { limit: 1 });
   if (sold.length) return { error: 'This night has sales. Switch it off instead of deleting it.' };
   for (const col of ['ticket_types', 'table_packages', 'bottles', 'raffles']) for (const d of await queryWhere(env, col, [{ field: 'eventId', value: eventId }])) await deleteDoc(env, col, d.id);

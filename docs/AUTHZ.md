@@ -26,7 +26,7 @@ One row per staff route. ✅ = allowed, — = 403. Every route also returns 401 
 | `GET /api/admin/events` | ✅ | ✅ | ✅ | — | — |
 | `GET /api/admin/events/:id` | ✅ | ✅ | ✅ | — | — |
 | `POST /api/admin/events` | ✅ | ✅ | ✅ | — | — |
-| `DELETE /api/admin/events/:id` | ✅ | — | — | — | — |
+| `DELETE /api/admin/events/:id` (Media too, from Dec 2026; refused when the night has sales) | ✅ | — | — | — | — |
 | `POST /api/admin/ticket-types` | ✅ | ✅ | ✅ | — | — |
 | `DELETE /api/admin/ticket-types/:id` | ✅ | ✅ | ✅ | — | — |
 | `POST /api/admin/table-packages` | ✅ | ✅ | ✅ | — | — |
@@ -96,7 +96,7 @@ removal applies at once. Each row is covered by `worker/test/staffauth.test.js` 
 | `GET /api/ops/tips/people`, `/my-tips` | Every staff member (their own tips; directors and the admin aren't tipped). `POST /api/ops/tips` (a tip without a bill): whoever takes payments. Tips with a payment ride on `/tabs/pay` and `/quick-sale` (`tipPesewas`, `tipToUid`) |
 | `GET /api/ops/tips/owed` | Finance, admin, director, manager (look). `POST /tips/pay`: finance, admin (no director: it's the staff's own money) |
 | `GET /api/ops/commissions` | Manager, director, finance, admin. `POST /commissions/assign`: the same. `POST /commissions/pay`: finance, admin |
-| `GET/POST /api/admin/people…` | Directors (anyone but an admin), the Human manager (staff jobs: front office, security, bar, floor, cashier, DJ, MC), the Event manager (organisers only). The Manager no longer adds staff. A director's `sharePct`: system admin only (only directors and the admin see it). The Human manager's list shows only the staff he looks after: no directors, managers or finance |
+| `GET/POST /api/admin/people…` | Directors (anyone but an admin), the Human manager (staff jobs: front office, security, bar, floor, cashier, DJ, MC), the Event manager and Media (outside organisers only: add, edit, new PIN, remove; Media's "can collect cash" tick is ignored). The Manager no longer adds staff. A director's `sharePct`: system admin only (only directors and the admin see it). The Human manager's list shows only the staff he looks after: no directors, managers or finance |
 | `GET /api/admin/members…`, `/attendance` | System admin, directors, Manager, Human manager, Event manager |
 | `GET /api/ops/notices`, `/board`, `/feedback/mine`, `/my-pay`, `/reviews/mine`; `POST /board`, `/feedback`, `/perf/reply` | Every staff member (their own). Notices: managers and directors post |
 | `GET /api/ops/feedback`, `POST /feedback/reply` | Human manager (what was sent to them), directors (all) |
@@ -123,7 +123,7 @@ removal applies at once. Each row is covered by `worker/test/staffauth.test.js` 
 
 | Area | Who | Routes |
 |---|---|---|
-| The website and the nights (Media also reads the list of nights): nights, tickets, promos, draws, comps, event requests, bottles sold online, uploads | System admin, Media (bar station setup: system admin only) | `/api/admin/events…`, `/ticket-types`, `/table-packages`, `/bottles`, `/comps`, `/raffles`, `/requests`, `/promos`, `/bar/setup`; Storage uploads |
+| The website and the nights (Media also reads the list of nights): nights (adding, editing, deleting unsold ones), flyers, hero images and videos (upload and remove), tickets, promos, draws, comps, event requests, bottles sold online, uploads | System admin, Media (bar station setup: system admin only) | `/api/admin/events…`, `/ticket-types`, `/table-packages`, `/bottles`, `/comps`, `/raffles`, `/requests`, `/promos`, `/bar/setup`; Storage uploads |
 | Site settings and the website's look (colours, fonts, corners, grain) | System admin, Media | `/api/admin/settings` |
 | System health | System admin | `/api/admin/system` |
 | Ticket money (read) | System admin, events manager (not the director) | `/api/admin/overview`, `/orders`, `/payments`, `/events` (list), `/settlements` (list) |

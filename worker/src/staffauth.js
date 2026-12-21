@@ -155,10 +155,10 @@ const staffView = d => {
 };
 export async function listStaffPeople(env, user) {
   if (!requireRole(user, STAFF_ADMIN)) return FORBIDDEN;
-  // The Event manager sees only the organisers (the accounts that are theirs to look after).
+  // The Event manager and Media see only the organisers (the accounts that are theirs to look after).
   // The Human manager sees only the staff he looks after (waiters, bar, door, security, cashiers,
   // DJs, MCs): no directors, no shares, nothing of the directors' side.
-  const mine = s => (user.role === 'eventManager' ? s.role === 'organiser' : user.role === 'hrManager' ? HR_ROLES.includes(s.role) : true);
+  const mine = s => (['eventManager', 'media'].includes(user.role) ? s.role === 'organiser' : user.role === 'hrManager' ? HR_ROLES.includes(s.role) : true);
   const all = (await listDocs(env, 'users')).map(staffView).filter(s => !s.removed && STAFF_ROLES.includes(s.role) && mine(s))
     .map(s => (['director', 'superAdmin'].includes(user.role) ? s : (({ sharePct, ...rest }) => rest)(s)));
   return { staff: all.sort((a, b) => (a.name || a.email).localeCompare(b.name || b.email)), roles: STAFF_ROLES.filter(r => canAssign(user.role, r)).map(r => ({ id: r, name: ROLE_NAMES[r] })) };
@@ -192,7 +192,7 @@ export async function addStaffPerson(env, b, user) {
   const clash = await staffByPhone(env, phone);
   if (clash) return { error: `${clash.fields.name || clash.fields.email || 'Someone'} already uses that phone number.` };
   const uid = `st${id().slice(0, 24)}`;
-  const fields = { name, nickname: nick(b.nickname), phone, email: clean(b.email, 120).toLowerCase(), role, extraRoles, admin: role === 'superAdmin', removed: false, canCollectCash: b.canCollectCash === true, addedBy: uidOf(user), createdAt: now(), updatedAt: now() };
+  const fields = { name, nickname: nick(b.nickname), phone, email: clean(b.email, 120).toLowerCase(), role, extraRoles, admin: role === 'superAdmin', removed: false, canCollectCash: b.canCollectCash === true && user.role !== 'media', addedBy: uidOf(user), createdAt: now(), updatedAt: now() };
   await setDoc(env, 'users', uid, fields);
   await ensureStaffMember(env, { uid, name, phone, role }, user);
   await audit(env, user, 'STAFF_ADDED', { targetUid: uid, role, name });
@@ -232,7 +232,8 @@ export async function updateStaffPerson(env, b, user) {
     if (others + pct > 100) return { error: `The other directors already hold ${others}%. Shares can’t add up to more than 100%.` };
     sharePct = pct;
   }
-  await setDoc(env, 'users', rec.id, { ...f, name, nickname, phone, role, extraRoles, admin: role === 'superAdmin', canCollectCash: b.canCollectCash === undefined ? f.canCollectCash === true : b.canCollectCash === true, ...(sharePct != null ? { sharePct } : {}), updatedAt: now() });
+  // Media looks after organisers, never who handles cash: a cash tick from Media is ignored.
+  await setDoc(env, 'users', rec.id, { ...f, name, nickname, phone, role, extraRoles, admin: role === 'superAdmin', canCollectCash: b.canCollectCash === undefined || user.role === 'media' ? f.canCollectCash === true : b.canCollectCash === true, ...(sharePct != null ? { sharePct } : {}), updatedAt: now() });
   forgetStaffRecord(env, rec.id);
   if (role !== oldRole) { await revokeSessions(env, rec.id); await ensureStaffMember(env, { uid: rec.id, name, phone, role }, user); }
   await audit(env, user, 'STAFF_UPDATED', { targetUid: rec.id, from: oldRole, role, name, ...(changedExtra.length ? { extraFrom: oldExtra, extraRoles } : {}) });

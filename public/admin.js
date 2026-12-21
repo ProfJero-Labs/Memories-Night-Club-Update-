@@ -27,7 +27,7 @@ const TABS = [
   ['today', 'Today’s sales', REPORTS], ['closing', 'Close the night', [...BOSS, 'eventManager']], ['approvals', 'Approvals', [...REPORTS, 'eventManager']], ['eod', 'End-of-day reports', MONEY],
   ['products', 'Drinks & prices', REPORTS], ['stock', 'Stock', REPORTS],
   ['overview', 'Tickets & nights', TICKET_MONEY], ['nights', 'Nights', CMS], ['payments', 'Payments', TICKET_MONEY], ['bookings', 'Orders', TICKET_MONEY], ['requests', 'Event requests', CMS],
-  ['system', 'System', ADMIN], ['members', 'Members', MEMBERS], ['attendance', 'Attendance', MEMBERS], ['bits', 'Pay in bits', MONEY], ['refunds', 'Refunds', MONEY], ['counter', 'Bar orders', ADMIN], ['bar', 'Table bottles', CMS], ['settings', 'Site settings', CMS], ['momophone', 'MoMo phone', ADMIN], ['payrules', 'Payment settings', ADMIN], ['invites', 'Invitations', INVITERS], ['staff', can(['eventManager']) ? 'Organisers' : 'Staff', ['superAdmin', 'eventManager']],
+  ['system', 'System', ADMIN], ['members', 'Members', MEMBERS], ['attendance', 'Attendance', MEMBERS], ['bits', 'Pay in bits', MONEY], ['refunds', 'Refunds', MONEY], ['counter', 'Bar orders', ADMIN], ['bar', 'Table bottles', CMS], ['settings', 'Site settings', CMS], ['momophone', 'MoMo phone', ADMIN], ['payrules', 'Payment settings', ADMIN], ['invites', 'Invitations', INVITERS], ['staff', can(['eventManager', 'media']) ? 'Organisers' : 'Staff', ['superAdmin', 'eventManager', 'media']],
 ].filter(t => can(t[2]));
 // Five places, not ten: related tabs sit together behind one button, with their own row underneath.
 const GROUPS = [['tonight', can(CMS) ? 'Tonight' : 'Tickets', ['today', 'overview', 'closing', 'approvals', 'system']], ['nights', 'Nights', ['nights', 'requests', 'invites']], ['money', 'Money', ['eod', 'payments', 'bookings', 'bits', 'refunds']], ['people', 'People', ['staff', 'members', 'attendance']], ['setup', 'Setup', ['products', 'stock', 'counter', 'bar', 'settings', 'momophone', 'payrules']]]
@@ -440,14 +440,14 @@ async function night(id, notice) {
         <label class="check"><input type="checkbox" id="evSalesClosed" ${e.salesClosed ? 'checked' : ''}> Sales closed</label>
         <label class="check"><input type="checkbox" id="evFeat" ${e.featured ? 'checked' : ''}> Lead on the homepage</label>
       </div>
-      <div class="sfield"><label for="evOrg">Organiser</label><select id="evOrg"><option value="">Club night (no outside organiser)</option>${orgs.map(o => `<option value="${esc(o.uid)}" ${o.uid === e.organiserId ? 'selected' : ''}>${esc([o.name || o.email || 'Organiser', o.phoneLast4 ? `•••${o.phoneLast4}` : '', o.name && o.email ? o.email : ''].filter(Boolean).join(' · '))}</option>`).join('')}${e.organiserId && !orgs.some(o => o.uid === e.organiserId) ? `<option value="${esc(e.organiserId)}" selected>Account no longer an organiser</option>` : ''}</select><span class="hint">They’ll see this night’s sales and can run its door. To add someone, give them the Organiser role under Staff.</span></div>
+      <div class="sfield"><label for="evOrg">Organiser</label><select id="evOrg"><option value="">Club night (no outside organiser)</option>${orgs.map(o => `<option value="${esc(o.uid)}" ${o.uid === e.organiserId ? 'selected' : ''}>${esc([o.name || o.email || 'Organiser', o.phoneLast4 ? `•••${o.phoneLast4}` : '', o.name && o.email ? o.email : ''].filter(Boolean).join(' · '))}</option>`).join('')}${e.organiserId && !orgs.some(o => o.uid === e.organiserId) ? `<option value="${esc(e.organiserId)}" selected>Account no longer an organiser</option>` : ''}</select><span class="hint">They’ll see this night’s sales and can run its door. To add one, go to People → Organisers (or Staff) and tap “+ Add organiser”.</span></div>
       <div class="sfield"><label for="evOrgPct">Organiser’s share of each ticket (%)</label><input id="evOrgPct" type="number" min="0" max="100" value="${esc(e.organizerSharePct ?? 0)}"><span class="hint">Whole number, 0 to 100. Snapshotted onto every paid order — changing it later won’t move what’s already earned. Leave 0 for club nights.</span></div>
       ${(user.role === 'superAdmin' || user.admin === true) ? `<div class="sfield"><label for="evEvolveitPct">Platform share for this event (%)</label><input id="evEvolveitPct" type="number" min="1" max="99" value="${esc(e.evolveitSharePct ?? '')}" placeholder="Blank for the default"><span class="hint">EvolveIT’s cut of every sale on this night. Super-admin only. Leave blank to use the platform default.</span></div>` : ''}
       </div>
       <div data-sec="look" class="sec">
       <div class="grid2">
-        <div class="img-drop"><div class="thumb" id="artThumb" style="background-image:url('${esc(e.artwork || '')}')"></div><div class="sfield"><label for="artFile">Flyer</label><input id="artFile" type="file" accept="image/jpeg,image/png,image/webp"><span class="hint">Portrait works best. Shown on the homepage (when this is the next night), Nights, this night’s page and its tickets. Its colours become the ticket colours.</span></div></div>
-        <div class="img-drop"><div class="thumb wide" id="heroThumb" style="background-image:url('${esc(e.heroImage || '')}')"></div><div class="sfield"><label for="heroFile">Hero image (optional)</label><input id="heroFile" type="file" accept="image/jpeg,image/png,image/webp"><span class="hint">A wide photo. Shown across the top of this night’s page, and behind it on the homepage when it’s the next night.</span></div></div>
+        <div class="img-drop"><div class="thumb" id="artThumb" style="background-image:url('${esc(e.artwork || '')}')"></div><div class="sfield"><label for="artFile">Flyer</label><input id="artFile" type="file" accept="image/jpeg,image/png,image/webp"><span class="hint">Portrait works best. Shown on the homepage (when this is the next night), Nights, this night’s page and its tickets. Its colours become the ticket colours.</span><button type="button" class="sbtn ghost" id="artFileX" ${e.artwork ? '' : 'hidden'}>Remove flyer</button></div></div>
+        <div class="img-drop"><div class="thumb wide" id="heroThumb" style="background-image:url('${esc(e.heroImage || '')}')"></div><div class="sfield"><label for="heroFile">Hero image (optional)</label><input id="heroFile" type="file" accept="image/jpeg,image/png,image/webp"><span class="hint">A wide photo. Shown across the top of this night’s page, and behind it on the homepage when it’s the next night.</span><button type="button" class="sbtn ghost" id="heroFileX" ${e.heroImage ? '' : 'hidden'}>Remove hero image</button></div></div>
         ${videoField('evVid', 'Video (optional)', 'MP4 or WebM, up to 60 MB; a short silent loop. Plays behind the homepage hero when this is the next night, and across the top of this night’s page. The hero image is shown while it loads and on phones saving data.', e.heroVideo)}
       </div>
       <div class="card" style="background:var(--ink-2)"><h2 style="margin:0">Ticket design</h2>
@@ -468,7 +468,7 @@ async function night(id, notice) {
       </div>
       <div id="evMsg"></div>
       <div class="toolbar savebar"><button class="sbtn red" type="submit" id="save">${isNew ? 'Create night' : 'Save night'}</button><span id="saveState" role="status"></span></div>
-      ${!isNew && user.role === 'superAdmin' ? '<div><button class="sbtn ghost" type="button" id="del">Delete this night</button></div>' : ''}
+      ${!isNew && can(CMS) ? '<div><button class="sbtn ghost" type="button" id="del">Delete this night</button></div>' : ''}
       ${isNew ? '' : '<p class="hint" style="margin:0;color:var(--muted)">“Save night” saves Details and Look together. Tickets, Promos, Tables, Draw and Comps each save with their own button.</p>'}
     </form>
     ${isNew ? '' : `<section data-sec="tickets" class="sec"><h2>Tickets</h2>${catalogTable('ticket-types', d.ticketTypes, e.id)}</section>
@@ -523,8 +523,13 @@ async function night(id, notice) {
       flash($('#evMsg'), 'Uploading…');
       try {
         if (key === 'artwork') { const p = await paletteFrom(f).catch(() => null); if (p) colors = p; }
-        art[key] = await uploadImage(await compressImage(f), f.name.replace(/\.\w+$/, '.webp')); $(thumb).style.backgroundImage = `url('${art[key]}')`; touch(); drawTicketPreview(); flash($('#evMsg'), 'Uploaded. Click “Save night” to publish it.'); }
+        art[key] = await uploadImage(await compressImage(f), f.name.replace(/\.\w+$/, '.webp')); $(thumb).style.backgroundImage = `url('${art[key]}')`; $(`${input}X`).hidden = false; touch(); drawTicketPreview(); flash($('#evMsg'), 'Uploaded. Click “Save night” to publish it.'); }
       catch (err) { flash($('#evMsg'), err.message || 'Upload failed.', true); }
+    };
+    // Take a picture off the night (a wrong flyer, say). It leaves the site when the night is saved.
+    $(`${input}X`).onclick = () => {
+      art[key] = ''; $(thumb).style.backgroundImage = ''; $(input).value = ''; $(`${input}X`).hidden = true; touch(); drawTicketPreview();
+      flash($('#evMsg'), `${key === 'artwork' ? 'Flyer' : 'Hero image'} removed. Click “Save night” to take it off the site.`);
     };
   }
   const saveNight = async () => {
@@ -828,7 +833,7 @@ async function settings() {
       ${f('phone', 'Public phone', 'Confirm the real number before filling this in.', 'tel')}${f('whatsapp', 'WhatsApp number', '', 'tel')}${f('email', 'Public email', '', 'email')}${f('instagram', 'Instagram handle', '@handle')}${f('facebook', 'Facebook page', 'Page name, e.g. memoriesnightclub.gh')}${f('tiktok', 'TikTok handle', '@handle')}
       ${f('mapUrl', 'Map link', 'Google Maps share link. Blank = search for the venue.', 'url')}
 </div>
-    <div class="img-drop"><div class="thumb wide" id="heroT" style="background-image:url('${esc(s.heroImage || '')}')"></div><div class="sfield"><label for="heroF">Homepage hero image (optional)</label><input id="heroF" type="file" accept="image/jpeg,image/png,image/webp"><span class="hint">Shown behind the homepage hero when the next night has no hero image of its own, and when nothing is on sale.</span></div></div>
+    <div class="img-drop"><div class="thumb wide" id="heroT" style="background-image:url('${esc(s.heroImage || '')}')"></div><div class="sfield"><label for="heroF">Homepage hero image (optional)</label><input id="heroF" type="file" accept="image/jpeg,image/png,image/webp"><span class="hint">Shown behind the homepage hero when the next night has no hero image of its own, and when nothing is on sale.</span><button type="button" class="sbtn ghost" id="heroX" ${s.heroImage ? '' : 'hidden'}>Remove image</button></div></div>
     ${videoField('sVid', 'Homepage video (optional)', 'MP4 or WebM, up to 60 MB; a short silent loop. Plays behind the homepage hero when the next night has no video of its own.', s.heroVideo)}
     <div class="grid2"><div class="sfield"><label for="s-lines">Default lines (one per line)</label><textarea id="s-lines" style="min-height:160px">${esc((s.defaultLines || []).join('\n'))}</textarea><span class="hint">Used for any night without its own lines.</span></div>
       <div class="sfield"><label for="s-closed">Closed dates (YYYY-MM-DD, one per line)</label><textarea id="s-closed" style="min-height:160px">${esc((s.closedDates || []).join('\n'))}</textarea><span class="hint">Shown as closed on the calendar; can’t be requested.</span></div></div>
@@ -837,7 +842,8 @@ async function settings() {
   bindLook();
   let hero = s.heroImage || '', heroVideo = s.heroVideo || '';
   bindVideo('sVid', $('#sMsg'), url => { heroVideo = url; });
-  $('#heroF').onchange = async ev => { const file = ev.target.files[0]; if (!file) return; try { hero = await uploadImage(await compressImage(file, 2000), 'hero.webp'); $('#heroT').style.backgroundImage = `url('${hero}')`; } catch (err) { flash($('#sMsg'), err.message, true); } };
+  $('#heroF').onchange = async ev => { const file = ev.target.files[0]; if (!file) return; try { hero = await uploadImage(await compressImage(file, 2000), 'hero.webp'); $('#heroT').style.backgroundImage = `url('${hero}')`; $('#heroX').hidden = false; } catch (err) { flash($('#sMsg'), err.message, true); } };
+  $('#heroX').onclick = () => { hero = ''; $('#heroT').style.backgroundImage = ''; $('#heroF').value = ''; $('#heroX').hidden = true; flash($('#sMsg'), 'Image removed. Save to take it off the site.'); };
   $('#sForm').onsubmit = async ev => {
     ev.preventDefault();
     const body = Object.fromEntries(['venue', 'address', 'nightsLine', 'doorsLine', 'phone', 'whatsapp', 'email', 'instagram', 'facebook', 'tiktok', 'mapUrl'].map(k => [k, val(`#s-${k}`)]));

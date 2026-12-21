@@ -35,7 +35,7 @@ const ROLE_KEY = `<details class="fold"><summary>What each job can do</summary><
 // notice: { text } a confirmation to show, { pins, skipped } PINs just given out, { q } the search.
 export async function staffView(el, user, notice = {}) {
   const { staff: list, roles } = await sapi('/api/admin/people');
-  const onlyOrganisers = user.role === 'eventManager';
+  const onlyOrganisers = ['eventManager', 'media'].includes(user.role); // they look after outside organisers only
   const noun = onlyOrganisers ? 'organiser' : 'staff';
   const may = s => roles.some(x => x.id === s.role) && s.uid !== user.uid;
   const seen = s => (s.lastSignInAt ? `signed in ${day(s.lastSignInAt)}` : s.hasPin ? 'not signed in yet' : 'no PIN yet');
@@ -79,7 +79,7 @@ export async function staffView(el, user, notice = {}) {
       <div class="sfield"><label for="aNick">Nickname (optional)</label><input id="aNick" maxlength="30" autocomplete="off" placeholder="e.g. Shatta, Mama Esi"><span class="hint">The name customers know them by. It shows on tips, bills and receipts; pay and reports use the full name.</span></div>
       <div class="sfield"><label for="aPhone">Phone number (they sign in with it)</label><input id="aPhone" type="tel" inputmode="tel" autocomplete="off" placeholder="024 123 4567"></div>
       <div id="aJob"></div>
-      <label class="check"><input type="checkbox" id="aCash"> Can collect cash from customers</label>
+      ${onlyOrganisers ? '' : '<label class="check"><input type="checkbox" id="aCash"> Can collect cash from customers</label>'}
       <p class="muted" style="margin:0">We text them a PIN. They sign in with their phone number and that PIN, and keep their access every night.</p>
       ${onlyOrganisers ? '' : ROLE_KEY}
       <div id="addMsg"></div>
@@ -95,7 +95,7 @@ export async function staffView(el, user, notice = {}) {
       if (['superAdmin', 'director'].includes(role) && !confirm(`Give ${v('#aName')} the ${roles.find(r => r.id === role).name} job? They’ll be able to change almost everything.`)) return;
       busy($('#aBtn', box), async () => {
         try {
-          const r = await sapi('/api/admin/people/add', { method: 'POST', body: { name: v('#aName'), nickname: v('#aNick'), phone: v('#aPhone'), role, extraRoles: pick.extras(), canCollectCash: $('#aCash', box).checked } });
+          const r = await sapi('/api/admin/people/add', { method: 'POST', body: { name: v('#aName'), nickname: v('#aNick'), phone: v('#aPhone'), role, extraRoles: pick.extras(), canCollectCash: !!$('#aCash', box)?.checked } });
           close(); await again({ pins: [r] });
         } catch (e) { say($('#addMsg', box), e.message, 'bad'); }
       }, 'Adding…');
@@ -120,7 +120,7 @@ export async function staffView(el, user, notice = {}) {
           ${s.locked ? fact('PIN', '<span class="flag bad">Locked: send a new PIN</span>') : ''}
           ${s.role === 'director' ? fact('Share of the club', esc(`${s.sharePct || 0}%`)) : ''}
         </dl>
-        ${can ? `<label class="check"><input type="checkbox" id="pCash" ${s.canCollectCash ? 'checked' : ''}> Can collect cash from customers</label>
+        ${can ? `${onlyOrganisers ? '' : `<label class="check"><input type="checkbox" id="pCash" ${s.canCollectCash ? 'checked' : ''}> Can collect cash from customers</label>`}
         <div class="rows">
           <button type="button" class="row-btn" data-edit><span class="t">Change name, nickname, phone or job</span><span class="s">${esc(s.roleName)}</span><span class="r"></span></button>
           <button type="button" class="row-btn" data-pin><span class="t">${s.hasPin ? 'Send a new PIN' : 'Send PIN'}</span><span class="s">${s.hasPin ? 'Their old PIN stops working' : 'Texted to their phone'}</span><span class="r"></span></button>
@@ -130,7 +130,7 @@ export async function staffView(el, user, notice = {}) {
         <button type="button" class="big ghost staff-rm" data-rm>Remove ${esc(s.name || 'them')}</button>`
         : `<p class="muted">${s.uid === user.uid ? 'This is you. Ask another manager to change your job.' : `Your job can’t change a ${esc(s.roleName)}. Ask a director or the system admin.`}</p>`}`;
       if (!can) return;
-      $('#pCash', box).onchange = async e => {
+      if ($('#pCash', box)) $('#pCash', box).onchange = async e => {
         const on = e.target.checked; e.target.disabled = true;
         try { await sapi('/api/admin/people/update', { method: 'POST', body: { uid: s.uid, canCollectCash: on } }); s.canCollectCash = on; msg(on ? `${s.name} can collect cash now.` : `${s.name} no longer collects cash.`); drawList(); }
         catch (err) { e.target.checked = !on; msg(err.message, 'bad'); }

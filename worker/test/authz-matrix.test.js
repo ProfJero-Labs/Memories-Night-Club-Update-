@@ -29,7 +29,7 @@ export const MATRIX = [
   ['GET', '/api/admin/events', [...TICKET_MONEY, 'media']], // Media lists the nights it adds and edits
   ['GET', '/api/admin/events/e1', CMS],
   ['POST', '/api/admin/events', CMS, { name: 'N', date: '2099-01-01T22:00:00Z' }],
-  ['DELETE', '/api/admin/events/e1', SUPER],
+  ['DELETE', '/api/admin/events/e1', CMS], // Media deletes nights too (Dec 2026); never one with sales
   ['POST', '/api/admin/ticket-types', CMS, { eventId: 'e1', name: 'T', pricePesewas: 1000 }],
   ['DELETE', '/api/admin/ticket-types/t1', CMS],
   ['POST', '/api/admin/table-packages', CMS, { eventId: 'e1', name: 'P', pricePesewas: 1000 }],
