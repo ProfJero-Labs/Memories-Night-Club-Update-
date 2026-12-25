@@ -99,9 +99,12 @@ async function doorNight(env, user, eventId) {
 // same numbers). admitted/expected count people (a ticket can admit more than one).
 export async function doorSummary(env, user, eventId) {
   const ev = await doorNight(env, user, eventId); if (!ev) return { error: 'Not your night.', status: 403 };
-  const tickets = (await queryWhere(env, 'tickets', [{ field: 'eventId', value: ev.id }])).map(t => t.fields).filter(t => !t.revoked && !t.cancelled);
+  const [all, free] = await Promise.all([queryWhere(env, 'tickets', [{ field: 'eventId', value: ev.id }]), queryWhere(env, 'door_entries', [{ field: 'eventId', value: ev.id }])]);
+  const tickets = all.map(t => t.fields).filter(t => !t.revoked && !t.cancelled);
   const heads = list => list.reduce((n, t) => n + Number(t.admitCount || 1), 0);
-  return { eventId: ev.id, admitted: heads(tickets.filter(t => t.status === 'used')), expected: heads(tickets), comps: heads(tickets.filter(t => t.comp === true)), tickets: tickets.length };
+  // People let in with no ticket (guest list, crew, outside tickets) are in the headcount too.
+  const noTicket = free.map(e => e.fields).filter(e => !e.undoneAt).reduce((n, e) => n + Number(e.count || 1), 0);
+  return { eventId: ev.id, admitted: heads(tickets.filter(t => t.status === 'used')) + noTicket, expected: heads(tickets), comps: heads(tickets.filter(t => t.comp === true)), noTicket, tickets: tickets.length };
 }
 
 // A table booking arriving: found in door search (name, last 4 digits, TBL- code), seated once.

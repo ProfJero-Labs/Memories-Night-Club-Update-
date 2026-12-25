@@ -50,6 +50,9 @@ One row per staff route. ✅ = allowed, — = 403. Every route also returns 401 
 | `GET /api/admin/staff` | ✅ | — | — | — | — |
 | `POST /api/admin/set-role` | ✅ | — | — | — | — |
 | `GET /api/admin/organiser/overview` | ✅ | — | — | — | ✅ |
+| `POST /api/door/let-in`, `/api/door/let-in/undo` (count someone let in with no ticket, with a reason; undo: own taps for 2 minutes, managers any time) | ✅ | ✅ | ✅ | ✅ | — |
+| `GET /api/admin/organiser-earnings` (every organiser night: entries, earnings, what's due; finance ✅ too) | ✅ | ✅ | — | — | — |
+| `POST /api/admin/organiser-earnings/lock`, `POST /api/admin/organiser-deal` (settle a night; set its 150-ticket deal) | ✅ | ✅ | — | — | — |
 
 Scoping inside allowed routes: an organiser can check in only tickets for nights where they are the organiser, and sees only their own nights in `/api/door/events` and `/api/admin/organiser/overview` (tested). Public routes (events, checkout, pay-in-bits, tickets by token, webhook) are listed in `AUDIT.md`.
 

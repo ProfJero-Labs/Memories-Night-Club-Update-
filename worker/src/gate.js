@@ -16,6 +16,7 @@ import { now, id, clean, normalizePhone, maskPhone, firstName, ticketToken, disp
 import { requireRole, uidOf } from './lib/auth.js';
 import { sendSms, siteUrl } from './lib/notify.js';
 import { computeShares } from './shares.js';
+import { countEntries } from './entries.js';
 import { memberAtGate } from './members.js';
 import { cashBag } from './ops/tabs.js';
 import { bizDate, isTestMode } from './ops/common.js';
@@ -364,7 +365,7 @@ export async function gateReport(env, b, user) {
 // The organiser's view of their night: every way people got in, and the gate's money.
 export async function gateCounts(env, user, eventId) {
   const ev = await gateNight(env, user, eventId, CHECKERS); if (!ev) return { error: 'Not your night.', status: 403 };
-  const [tickets, orders] = await Promise.all([queryWhere(env, 'tickets', [{ field: 'eventId', value: ev.id }]), queryWhere(env, 'orders', [{ field: 'eventId', value: ev.id }])]);
+  const [tickets, orders, free] = await Promise.all([queryWhere(env, 'tickets', [{ field: 'eventId', value: ev.id }]), queryWhere(env, 'orders', [{ field: 'eventId', value: ev.id }]), queryWhere(env, 'door_entries', [{ field: 'eventId', value: ev.id }])]);
   const T = tickets.map(t => t.fields).filter(t => !t.revoked && !t.cancelled), O = orders.map(o => o.fields).filter(o => o.status === 'confirmed');
   const heads = xs => xs.reduce((n, t) => n + Number(t.admitCount || 1), 0);
   const gate = O.filter(o => o.channel === 'gate'), sum = xs => xs.reduce((n, o) => n + Number(o.amountPesewas || 0), 0);
@@ -376,6 +377,8 @@ export async function gateCounts(env, user, eventId) {
     comps: { issued: heads(T.filter(t => t.comp)), in: heads(T.filter(t => t.comp && t.status === 'used')) },
     tables: { booked: O.filter(o => o.kind === 'table').length, arrived: O.filter(o => o.kind === 'table' && o.arrivedAt).length },
     members,
-    inside: heads(T.filter(t => t.status === 'used')) + members,
+    // Everyone through the door, paid or not: paid through the system, paid outside it, free.
+    entries: countEntries({ tickets: tickets.map(t => t.fields), orders: orders.map(o => o.fields), entries: free.map(e => e.fields), members }),
+    inside: heads(T.filter(t => t.status === 'used')) + members + free.map(e => e.fields).filter(e => !e.undoneAt).reduce((n, e) => n + Number(e.count || 1), 0),
   };
 }

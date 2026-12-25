@@ -19,7 +19,23 @@ export function savePack(pack) {
 }
 export const queue = () => read(QUEUE, []);
 const setQueue = q => write(QUEUE, q);
-export const waitingCount = () => queue().length;
+// People let in with no ticket while there was no signal: counted on this phone, sent later. Each
+// carries its own id, so sending it twice counts it once.
+const FREE = 'door-free-queue';
+export const freeQueue = () => read(FREE, []);
+const setFree = q => write(FREE, q);
+export const waitingCount = () => queue().length + freeQueue().length;
+export function countOffline(eventId, { reason, count, note }) {
+  const id = newId();
+  setFree([...freeQueue(), { localId: id, eventId, reason, count, note: note || '', at: new Date().toISOString() }]);
+  return id;
+}
+export function uncountOffline(localId) {
+  const q = freeQueue();
+  if (!q.some(x => x.localId === localId)) return false;
+  setFree(q.filter(x => x.localId !== localId));
+  return true;
+}
 
 export async function hashToken(token) {
   const b = await crypto.subtle.digest('SHA-256', new TextEncoder().encode(String(token)));
@@ -69,7 +85,7 @@ export function searchOffline(eventId, q) {
 // Send what's waiting, night by night. Returns the guests another phone had already let in.
 let sending = false;
 export async function sendWaiting(sapi) {
-  if (sending || !queue().length) return { sent: 0, twice: [] };
+  if (sending || !waitingCount()) return { sent: 0, twice: [] };
   sending = true;
   let sent = 0; const twice = [];
   try {
@@ -81,6 +97,11 @@ export async function sendWaiting(sapi) {
       results.filter(r => r.code === 'used').forEach(r => twice.push({ name: r.name || items.find(i => i.id === r.id)?.name || '', code: r.displayCode || items.find(i => i.id === r.id)?.code || '' }));
       sent += done.size;
       setQueue(queue().filter(x => !done.has(x.id)));
+    }
+    for (const f of freeQueue()) {
+      try { await sapi('/api/door/let-in', { method: 'POST', body: f, timeout: 15000 }); sent++; }
+      catch (e) { if (e.status === 0) throw e; /* refused (not allowed, night gone): not kept forever */ }
+      setFree(freeQueue().filter(x => x.localId !== f.localId));
     }
   } finally { sending = false; }
   return { sent, twice };

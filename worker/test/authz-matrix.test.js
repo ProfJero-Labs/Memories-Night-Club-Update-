@@ -53,6 +53,13 @@ export const MATRIX = [
   ['GET', '/api/admin/staff', SUPER],
   ['POST', '/api/admin/set-role', SUPER, { email: 'a@b.c', role: 'doorStaff' }],
   ['GET', '/api/admin/organiser/overview', ['organiser', 'superAdmin']],
+  // Free entries are counted by club staff, never the organiser (what they owe depends on them).
+  ['POST', '/api/door/let-in', ['superAdmin', 'director', 'manager', 'eventManager', 'doorStaff'], { eventId: 'e1', reason: 'guestlist' }],
+  ['POST', '/api/door/let-in/undo', ['superAdmin', 'director', 'manager', 'eventManager', 'doorStaff'], { entryId: 'x'.repeat(32) }],
+  // What organisers earn: finance also sees it (finance isn't in ALL); managers and up lock and set deals.
+  ['GET', '/api/admin/organiser-earnings', ['superAdmin', 'director', 'manager']],
+  ['POST', '/api/admin/organiser-earnings/lock', ['superAdmin', 'director', 'manager'], { eventId: 'e1' }],
+  ['POST', '/api/admin/organiser-deal', ['superAdmin', 'director', 'manager'], { eventId: 'e1', deal: {} }],
 ];
 
 function seed(store) {

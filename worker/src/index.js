@@ -15,6 +15,7 @@ import * as admin from './admin.js';
 import { restoreNov14Ticket } from './fixes/nov14-ticket.js';
 import * as members from './members.js';
 import * as gate from './gate.js';
+import * as entries from './entries.js';
 import { getDoc, readCache } from './lib/firestore.js';
 import * as bar from './bar.js';
 import * as promos from './promos.js';
@@ -190,7 +191,7 @@ async function route(req, env, ctx) {
   }
 
   // ── Staff (Firebase ID token with a role claim) ──
-  if (!p.startsWith('/api/admin/') && !p.startsWith('/api/ops/') && !p.startsWith('/api/members/door/') && !p.startsWith('/api/bar/') && !['/api/members/my-pass', '/api/members/my-gate'].includes(p) && !p.startsWith('/api/door/gate/') && !['/api/checkin', '/api/checkin/undo', '/api/door/events', '/api/door/summary', '/api/door/search', '/api/door/pack', '/api/door/sync', '/api/send-sms', '/api/balance'].includes(p)) return fail(req, env, 'Not found.', 404);
+  if (!p.startsWith('/api/admin/') && !p.startsWith('/api/ops/') && !p.startsWith('/api/members/door/') && !p.startsWith('/api/bar/') && !['/api/members/my-pass', '/api/members/my-gate'].includes(p) && !p.startsWith('/api/door/gate/') && !['/api/checkin', '/api/checkin/undo', '/api/door/events', '/api/door/summary', '/api/door/search', '/api/door/pack', '/api/door/sync', '/api/door/let-in', '/api/door/let-in/undo', '/api/send-sms', '/api/balance'].includes(p)) return fail(req, env, 'Not found.', 404);
   const user = await verifyStaff(req, env);
   if (!user) return fail(req, env, 'Sign in again.', 401);
   if (m === 'GET' && p === '/api/ops/me') return reply(req, env, await staffauth.whoAmI(env, user));
@@ -282,6 +283,13 @@ async function route(req, env, ctx) {
     const b = await body(req);
     return reply(req, env, await doorSync(env, user, b.eventId, b.items));
   }
+  // Someone let in with no ticket (guest list, crew, an organiser's outside ticket): counted, with a reason.
+  if (m === 'POST' && (p === '/api/door/let-in' || p === '/api/door/let-in/undo')) {
+    if (!requireRole(user, entries.COUNTERS)) return fail(req, env, 'Forbidden.', 403);
+    if (await throttled(req, env, 'checkin', 'standard')) return tooMany(req, env);
+    const b = await body(req);
+    return reply(req, env, p === '/api/door/let-in' ? await entries.letIn(env, user, b) : await entries.undoLetIn(env, user, b));
+  }
   if (m === 'GET' && p === '/api/door/events') { if (!requireRole(user, DOOR)) return fail(req, env, 'Forbidden.', 403); return ok(req, env, await admin.doorEvents(env, user)); }
   if ((p === '/api/send-sms' || p === '/api/admin/sms/send') && m === 'POST') {
     if (!requireRole(user, MONEY)) return fail(req, env, 'Forbidden.', 403);
@@ -355,6 +363,10 @@ async function route(req, env, ctx) {
   if (m === 'GET' && p === '/api/admin/system') return reply(req, env, await admin.systemStatus(env, user));
   if (m === 'GET' && p === '/api/admin/payments') return reply(req, env, await admin.listPendingCheckouts(env, { sinceMs: Number(u.searchParams.get('sinceMs')) || 0 }, user));
 
+  // ── What outside organisers earn (the 150-ticket deal) ──
+  if (m === 'GET' && p === '/api/admin/organiser-earnings') return reply(req, env, await entries.earningsList(env, user));
+  if (m === 'POST' && p === '/api/admin/organiser-deal') return reply(req, env, await entries.setDeal(env, user, await body(req)));
+  if (m === 'POST' && p === '/api/admin/organiser-earnings/lock') return reply(req, env, await entries.lockEarnings(env, user, await body(req)));
   // ── Settlements ──
   if (m === 'POST' && p === '/api/admin/settlements') return reply(req, env, await admin.recordSettlement(env, await body(req), user));
   if (m === 'GET'  && p === '/api/admin/settlements') return reply(req, env, await admin.listSettlements(env, { organizerId: u.searchParams.get('organizerId'), eventId: u.searchParams.get('eventId') }, user));
