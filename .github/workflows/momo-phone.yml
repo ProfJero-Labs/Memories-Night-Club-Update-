@@ -39,7 +39,7 @@ jobs:
           MOMO_KEY_ALIAS: ${{ secrets.MOMO_KEY_ALIAS }}
           MOMO_KEY_PASSWORD: ${{ secrets.MOMO_KEY_PASSWORD }}
         run: gradle assembleRelease --no-daemon
-      - uses: actions/upload-artifact@v4
+      - uses: actions/upload-artifact@v7
         with:
           name: memories-momo-phone-${{ github.run_number }}
           path: android/momo-phone/app/build/outputs/apk/release/*.apk
