@@ -34,6 +34,17 @@ EVOLVEIT_SHARE_PCT = "10"
 binding = "SMS"
 service = "memories-sms"
 
+# www.memoriesnightclub.com only redirects to memoriesnightclub.com (wwwRedirect in src/index.js).
+# Its DNS record leads nowhere useful (Cloudflare error 525); a route answers before that is reached.
+# The record itself must stay, proxied (orange cloud), or www stops resolving.
+[[routes]]
+pattern = "www.memoriesnightclub.com/*"
+zone_name = "memoriesnightclub.com"
+
+# `wrangler dev` takes its hostname from the first route; as www, every local request would redirect.
+[dev]
+host = "memoriesnightclub.com"
+
 # Edge rate limits (Workers Rate Limiting API). Keys are "<route>:<client IP>".
 [[ratelimits]]
 name = "RL_STRICT"

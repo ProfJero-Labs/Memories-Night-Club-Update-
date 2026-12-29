@@ -369,8 +369,16 @@ const CACHED_SCREENS = new Set(['/api/ops/sales', '/api/ops/sales/list', '/api/o
 // Set READ_CACHE=off on the Worker to turn all of this off.
 const SCREEN_TTL = { '/api/ops/bar/rounds': 6e3, '/api/ops/tabs': 8e3, '/api/ops/wallet': 8e3, '/api/ops/bar/waiters': 15e3, '/api/ops/products': 15e3, '/api/ops/tables': 20e3, '/api/ops/sales': 20e3, '/api/ops/sales/list': 20e3, '/api/ops/approvals': 20e3, '/api/ops/stock/to-explain': 30e3, '/api/ops/money': 30e3, '/api/ops/to-approve': 30e3, '/api/ops/alerts': 30e3, '/api/ops/accounts': 30e3 };
 const STAFF_PATH = /^\/api\/(admin|ops|checkin|door|members\/door|bar)(\/|$)|^\/api\/(send-sms|balance)$/;
+// www.memoriesnightclub.com is routed here (wrangler.toml) only to send people to the real address,
+// keeping the page and its query. Any other host returns null and is handled as usual.
+function wwwRedirect(req, env) {
+  const u = new URL(req.url), site = new URL(env.PUBLIC_SITE_URL || 'https://memoriesnightclub.com');
+  if (u.hostname !== `www.${site.hostname}`) return null;
+  return new Response(null, { status: 301, headers: { Location: `${site.origin}${u.pathname}${u.search}` } });
+}
 const handler = {
   async fetch(req, env, ctx) {
+    const moved = wwwRedirect(req, env); if (moved) return moved;
     if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: cors(req, env) });
     try {
       // The night that's open now (the club closes when it closes): read once for this request.
