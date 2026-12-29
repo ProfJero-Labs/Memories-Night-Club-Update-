@@ -29,7 +29,9 @@ const ok = (r, what) => { assert.ok(r.status === 200, `${what}: ${r.status} ${r.
 test('finance sets the month: budget, bills due (salaries, rent, a supplier owed); paying one is an expense; the director sees what’s due', async () => {
   const ctx = setup();
   const month = nightKey(new Date()).slice(0, 7);
-  const later = `${month}-28`, past = `${month}-01`;
+  // The month's last day, never already past (the 28th was, on the 29th to the 31st).
+  const lastDay = new Date(Date.UTC(+month.slice(0, 4), +month.slice(5), 0)).getUTCDate();
+  const later = `${month}-${lastDay}`, past = `${month}-01`;
   assert.equal((await ctx.call('POST', '/api/ops/bills', { who: ctx.M1, body: { payee: 'Staff', category: 'staff', amountPesewas: 100, dueDate: later } })).status, 403, 'only finance');
   assert.equal((await ctx.call('POST', '/api/ops/budget', { who: ctx.D1, body: { month, lines: { staff: 100 } } })).status, 403, 'the director looks, finance sets');
   ok(await ctx.call('POST', '/api/ops/budget', { who: ctx.F1, body: { month, lines: { staff: 800000, rent: 300000, drinks: 500000, dj: '' } } }), 'budget');
